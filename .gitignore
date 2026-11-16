@@ -23,3 +23,6 @@ manual/*.synctex.gz
 
 # reports carry the build machine's host name and paths; regenerate with build.tcl
 vivado/out/*.rpt
+
+# 24 MB font, copy NotoSerifCJKtc-Regular.otf here to rebuild the manual
+manual/fonts/

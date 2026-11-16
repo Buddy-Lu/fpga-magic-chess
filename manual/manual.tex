@@ -1,13 +1,16 @@
 % FPGA Magic Chess - hardware build manual (picture-first, bilingual captions).
-% Build: double-click build.cmd (XeLaTeX, two passes). Uses the Windows system font
-% Microsoft JhengHei, so no font file is needed.
+% Build: double-click build.cmd (XeLaTeX, two passes). Needs
+% fonts/NotoSerifCJKtc-Regular.otf (not in the repo, 24 MB; copy it in).
 \documentclass[11pt]{article}
 \usepackage[a4paper,landscape,margin=12mm,top=10mm,bottom=12mm]{geometry}
 \usepackage{fontspec,xeCJK}
 \usepackage{tikz,array,booktabs,colortbl}
 \usetikzlibrary{calc,arrows.meta,positioning,decorations.pathreplacing}
-\setmainfont{Microsoft JhengHei}
-\setCJKmainfont{Microsoft JhengHei}
+\setCJKmainfont{NotoSerifCJKtc-Regular.otf}[
+  Path=fonts/, BoldFont=NotoSerifCJKtc-Regular.otf, BoldFeatures={FakeBold=2}]
+\setCJKsansfont{NotoSerifCJKtc-Regular.otf}[Path=fonts/]
+\setCJKmonofont{NotoSerifCJKtc-Regular.otf}[Path=fonts/]
+\xeCJKsetup{CJKecglue={ }}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \interlinepenalty=10000
