@@ -1,0 +1,533 @@
+% FPGA Magic Chess - hardware build manual (picture-first, bilingual captions).
+% Build: double-click build.cmd (XeLaTeX, two passes). Uses the Windows system font
+% Microsoft JhengHei, so no font file is needed.
+\documentclass[11pt]{article}
+\usepackage[a4paper,landscape,margin=12mm,top=10mm,bottom=12mm]{geometry}
+\usepackage{fontspec,xeCJK}
+\usepackage{tikz,array,booktabs,colortbl}
+\usetikzlibrary{calc,arrows.meta,positioning,decorations.pathreplacing}
+\setmainfont{Microsoft JhengHei}
+\setCJKmainfont{Microsoft JhengHei}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\interlinepenalty=10000
+
+% ---------------------------------------------------------------------------
+% ASSUMED DIMENSIONS - nothing has been bought yet. Correct these when the parts
+% arrive; every number printed in the manual comes from here.
+\newcommand{\SQ}{33.3}        % square pitch in mm = LED pitch of a 30 LED/m strip
+\newcommand{\BOARD}{266}      % 8 x SQ
+\newcommand{\ACRYLIC}{280}    % acrylic sheet edge
+\newcommand{\GRIDH}{12}       % divider height
+\newcommand{\ACRYLICT}{3}     % acrylic thickness
+% ---------------------------------------------------------------------------
+
+\definecolor{ink}{HTML}{111111}
+\definecolor{legoY}{HTML}{FFD600}
+\definecolor{legoR}{HTML}{FF3B30}
+\definecolor{legoB}{HTML}{3D5AFE}
+\definecolor{legoP}{HTML}{FF5C8A}
+\definecolor{legoG}{HTML}{00C853}
+\definecolor{partbg}{HTML}{DCEBFF}
+\definecolor{pcb}{HTML}{2E9E5B}
+\definecolor{glass}{HTML}{9BE7FF}
+\definecolor{diode}{HTML}{FF7A1A}
+\definecolor{soft}{HTML}{666666}
+
+\tikzset{
+  every picture/.style={line cap=round,line join=round},
+  thick/.style={line width=1.1pt},
+  iso/.style={x={(0.92cm,-0.36cm)},y={(0.92cm,0.36cm)},z={(0cm,1cm)}},
+  call/.style={circle,fill=legoY,draw=ink,line width=0.9pt,inner sep=1.2pt,font=\bfseries\small,minimum size=6mm},
+  lead/.style={draw=ink,line width=0.8pt,-{Stealth[length=2.2mm]}},
+  wrow/.style={draw=legoB,line width=1.6pt},
+  wcol/.style={draw=legoP,line width=1.6pt},
+}
+
+% Step header: number, Chinese title, English title.
+\newcommand{\steppage}[3]{\par\vfill\clearpage
+  \begin{tikzpicture}[baseline=(n.base)]
+    \node[circle,fill=legoY,draw=ink,line width=1.8pt,minimum size=17mm,font=\Huge\bfseries,inner sep=0pt] (n) {#1};
+    \node[anchor=west,align=left,font=\LARGE\bfseries] at ($(n.east)+(4mm,0)$) {#2\\[-0.5mm]{\large\color{soft}#3}};
+  \end{tikzpicture}\par\vfill}
+% Parts box: rows of \pitem{count}{zh}{en}.
+\newcommand{\pitem}[3]{\textbf{\large #1} & #2 & {\small\color{soft}#3}\\[1.2mm]}
+\newenvironment{parts}{\begin{tikzpicture}\node[fill=partbg,draw=ink,line width=1.4pt,rounded corners=4mm,inner sep=4mm]\bgroup
+  \begin{tabular}{@{}r@{\ \ }l@{\ \ }l@{}}}{\end{tabular}\egroup;\end{tikzpicture}}
+\newcommand{\capt}[2]{\par\vspace{2mm}{\large #1}\par{\color{soft}#2}\par}
+\newcommand{\warn}[2]{\par\vspace{2mm}\begin{tikzpicture}\node[draw=legoR,line width=1.6pt,rounded corners=2mm,inner sep=2.5mm,text width=#1,align=left]
+  {\textbf{\color{legoR}!}\ \ #2};\end{tikzpicture}\par}
+
+% Small part drawings (1 unit = 1 cm, reed lies along x).
+\newcommand{\reed}[1][0]{\begin{scope}[rotate=#1]
+  \draw[line width=0.7pt,soft] (-0.95,0)--(0.95,0);
+  \filldraw[fill=glass,draw=ink,line width=0.7pt,rounded corners=1.2mm] (-0.55,-0.13) rectangle (0.55,0.13);\end{scope}}
+\newcommand{\dio}{\draw[line width=0.7pt,soft] (-0.5,0)--(0.5,0);
+  \filldraw[fill=diode,draw=ink,line width=0.7pt] (-0.22,-0.1) rectangle (0.22,0.1);
+  \fill[ink] (0.12,-0.1) rectangle (0.2,0.1);}
+\newcommand{\led}{\filldraw[fill=white,draw=ink,line width=0.7pt] (-0.22,-0.22) rectangle (0.22,0.22);
+  \filldraw[fill=legoY,draw=ink,line width=0.4pt] (0,0) circle (0.1);}
+% Isometric slab: [top options]{z bottom}{z top}{half size}{colour}
+\newcommand{\slab}[5][]{\colorlet{slabc}{#5}%
+  \filldraw[fill=slabc!65!black,draw=ink,line width=0.8pt] (-#4,-#4,#2)--(#4,-#4,#2)--(#4,-#4,#3)--(-#4,-#4,#3)--cycle;
+  \filldraw[fill=slabc!82!black,draw=ink,line width=0.8pt] (#4,-#4,#2)--(#4,#4,#2)--(#4,#4,#3)--(#4,-#4,#3)--cycle;
+  \filldraw[fill=slabc,draw=ink,line width=0.8pt,#1] (-#4,-#4,#3)--(#4,-#4,#3)--(#4,#4,#3)--(-#4,#4,#3)--cycle;}
+\newcommand{\isogrid}[2]{\foreach \i in {-4,...,4}{\draw[ink,line width=0.4pt] ({\i*#2/4},-#2,#1)--({\i*#2/4},#2,#1);
+  \draw[ink,line width=0.4pt] (-#2,{\i*#2/4},#1)--(#2,{\i*#2/4},#1);}}
+
+\begin{document}
+
+% ============================== COVER ==============================
+\begin{center}
+\vspace*{2mm}
+{\fontsize{44}{48}\selectfont\bfseries FPGA 魔法西洋棋}\par\vspace{1mm}
+{\LARGE\bfseries\color{soft}FPGA Magic Chess}\par\vspace{2mm}
+{\Large 硬體組裝手冊\quad{\color{soft}Hardware Build Manual}}\par\vspace{2mm}
+\begin{tikzpicture}[iso,scale=1.3]
+  \slab{0}{0.35}{4.6}{legoY}
+  \slab{0.35}{0.75}{4.3}{black!75}
+  \slab[fill opacity=0.92]{0.75}{0.85}{4.45}{white}
+  \foreach \f in {0,...,7}\foreach \r in {0,...,7}{
+    \pgfmathparse{int(mod(\f+\r,2))}\ifnum\pgfmathresult=0
+      \fill[black!35] ({-4.3+\f*1.075},{-4.3+\r*1.075},0.85)--({-4.3+(\f+1)*1.075},{-4.3+\r*1.075},0.85)--({-4.3+(\f+1)*1.075},{-4.3+(\r+1)*1.075},0.85)--({-4.3+\f*1.075},{-4.3+(\r+1)*1.075},0.85)--cycle;\fi}
+  \fill[legoB] ({-4.3+4*1.075},{-4.3+6*1.075},0.85)--({-4.3+5*1.075},{-4.3+6*1.075},0.85)--({-4.3+5*1.075},{-4.3+7*1.075},0.85)--({-4.3+4*1.075},{-4.3+7*1.075},0.85)--cycle;
+  \fill[legoG] ({-4.3+4*1.075},{-4.3+4*1.075},0.85)--({-4.3+5*1.075},{-4.3+4*1.075},0.85)--({-4.3+5*1.075},{-4.3+5*1.075},0.85)--({-4.3+4*1.075},{-4.3+5*1.075},0.85)--cycle;
+  \isogrid{0.85}{4.3}
+  % PYNQ-Z2 and wires
+  \begin{scope}[shift={(8.6,-1.5,0)}]
+    \filldraw[fill=legoP,draw=ink,line width=0.8pt] (-2.2,-1.4,0.1)--(2.2,-1.4,0.1)--(2.2,1.4,0.1)--(-2.2,1.4,0.1)--cycle;
+    \filldraw[fill=black!80,draw=ink] (-0.3,-0.3,0.1)--(0.3,-0.3,0.1)--(0.3,0.3,0.1)--(-0.3,0.3,0.1)--cycle;
+    \node[font=\small\bfseries] at (0,-2.3,0.1) {PYNQ-Z2};
+  \end{scope}
+  \foreach \k in {0,...,3}{\draw[wrow] (4.6,{-3+\k*0.25},0.4) .. controls (5.6,{-3+\k*0.25},1.6) and (6.2,-1.6,1.2) .. (6.6,{-2.0+\k*0.12},0.15);
+    \draw[wcol] (4.6,{-1.2+\k*0.25},0.4) .. controls (5.6,{-1.2+\k*0.25},1.4) and (6.2,-0.8,1.0) .. (6.6,{-1.2+\k*0.12},0.15);}
+  \draw[draw=legoG,line width=1.6pt] (4.6,1.5,0.4) .. controls (5.6,1.5,1.5) and (6.4,0.2,1.2) .. (7.2,-0.3,0.15);
+\end{tikzpicture}\par\vspace{1mm}
+{\large 第 7 組\quad PYNQ-Z2\quad 8×8 磁簧感測 + WS2812B 發光棋盤}\par
+{\color{soft}Group 7\quad PYNQ-Z2\quad 8×8 reed-switch sensing + WS2812B light-up board}
+\end{center}
+
+% ============================== READ FIRST ==============================
+\clearpage
+{\LARGE\bfseries 開始之前\quad{\color{soft}Before you start}}\par\vspace{3mm}
+\begin{minipage}[t]{0.52\linewidth}
+\warn{0.93\linewidth}{\textbf{尺寸是假設值。}零件還沒到貨，本手冊的尺寸（格距 \SQ\,mm、分隔高度 \GRIDH\,mm 等）都是預估。到貨後先量，再改 \texttt{manual.tex} 開頭的數字重新編譯。\\
+{\color{soft}\textbf{Dimensions are assumptions.} No part has arrived yet. Measure the real parts, then edit the numbers at the top of \texttt{manual.tex} and rebuild.}}
+\warn{0.93\linewidth}{\textbf{先做步驟 1 的單格測試}，確認磁簧在壓克力下感應得到棋子，再焊 64 格。\\
+{\color{soft}\textbf{Do the one-square test in step 1} before soldering 64 squares.}}
+\warn{0.93\linewidth}{LED 用獨立 5\,V 電源，\textbf{不要}從 PYNQ-Z2 取電；兩邊的 GND 要接在一起。\\
+{\color{soft}Power the LEDs from their own 5\,V supply, \textbf{not} from the PYNQ-Z2. Join the grounds.}}
+\vspace{3mm}
+{\Large\bfseries 工具\quad{\color{soft}Tools}}\par\vspace{2mm}
+\begin{parts}
+\pitem{1}{電烙鐵、烙鐵架、焊錫}{soldering iron, stand, solder}
+\pitem{1}{斜口鉗、剝線鉗}{side cutters, wire stripper}
+\pitem{1}{三用電表（蜂鳴檔）}{multimeter with continuity beeper}
+\pitem{1}{美工刀、鋼尺、切割墊}{craft knife, steel ruler, cutting mat}
+\pitem{1}{熱熔膠或雙面膠}{hot glue or double-sided tape}
+\end{parts}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\linewidth}
+{\Large\bfseries 零件\quad{\color{soft}Parts}}\par\vspace{2mm}
+\begin{parts}
+\pitem{64+6}{磁簧開關}{reed switches (6 spare)}
+\pitem{64+6}{1N4148 二極體}{1N4148 diodes}
+\pitem{32}{釹鐵硼磁鐵}{neodymium magnets}
+\pitem{2}{洞洞板}{perfboards}
+\pitem{5\,m}{WS2812B 燈條}{WS2812B LED strip}
+\pitem{1}{5\,V 4\,A 變壓器}{5\,V 4\,A power adapter}
+\pitem{1}{磁性西洋棋}{magnetic chess set}
+\pitem{1}{乳白壓克力板 \ACRYLIC×\ACRYLIC×\ACRYLICT\,mm}{opal acrylic sheet}
+\pitem{1}{單芯線}{solid-core hookup wire}
+\end{parts}
+\par\vspace{2mm}{\bfseries 採購清單以外\quad\color{soft}Not on the purchase list}\par\vspace{1mm}
+\begin{parts}
+\pitem{1}{PYNQ-Z2、HDMI 螢幕與線}{PYNQ-Z2, HDMI monitor and cable}
+\pitem{17}{杜邦線（公頭）}{jumper wires, male ends}
+\pitem{1}{底板約 300×300\,mm}{base board, about 300×300\,mm}
+\pitem{1}{珍珠板或厚紙板（做分隔）}{foam board or card for the dividers}
+\end{parts}
+\end{minipage}
+
+% ============================== STEP 1 ==============================
+\steppage{1}{單格測試}{Test one square first}
+\begin{minipage}[c]{0.25\linewidth}
+\begin{parts}
+\pitem{1}{磁簧開關}{reed switch}
+\pitem{1}{棋子 + 磁鐵}{piece with magnet}
+\pitem{1}{壓克力板}{acrylic sheet}
+\pitem{1}{三用電表}{multimeter}
+\end{parts}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.74\linewidth}\centering
+\begin{tikzpicture}[scale=1.9]
+  % side view
+  \fill[black!8] (-5.2,-0.3) rectangle (5.2,0);
+  \draw[thick] (-5.2,0)--(5.2,0);
+  \node[anchor=west,font=\small] at (2.6,-0.15) {洞洞板 perfboard};
+  \begin{scope}[shift={(-0.7,0.18)}]\reed\end{scope}
+  \filldraw[fill=white,fill opacity=0.8,draw=ink,thick] (-5.2,1.3) rectangle (5.2,1.6);
+  \node[anchor=west,font=\small] at (2.6,1.45) {壓克力 acrylic};
+  \draw[dashed,soft] (-1.65,0)--(-1.65,1.3) (1.65,0)--(1.65,1.3);
+  % piece
+  \filldraw[fill=white,draw=ink,thick] (-0.75,1.6)--(0.75,1.6)--(0.6,1.85)--(0.3,2.0)--(0.25,2.9)--(0.45,3.05)--(0.4,3.4) arc (-30:210:0.46)--(-0.45,3.05)--(-0.25,2.9)--(-0.3,2.0)--(-0.6,1.85)--cycle;
+  \filldraw[fill=black!45,draw=ink] (-0.4,1.6) rectangle (0.4,1.82);
+  \node[font=\scriptsize\bfseries,white] at (0,1.71) {N / S};
+  \draw[<->,thick,legoR] (-3.4,0.18)--(-3.4,1.6) node[midway,left,align=right,font=\small] {距離 gap\\\GRIDH+\ACRYLICT\,mm};
+  \draw[<->,thick,legoB] (-0.7,-0.55)--(0,-0.55) node[midway,below,font=\small] {偏移 offset};
+  \draw[soft] (0,-0.7)--(0,1.6) (-0.7,-0.7)--(-0.7,0.05);
+  \node[call] at (1.2,1.95) {1}; \node[call] at (-0.7,0.7) {2}; \node[call] at (2.3,2.9) {3};
+  \draw[<->,thick] (1.0,2.9)--(1.9,2.9); \draw[<->,thick] (-1.9,2.9)--(-1.0,2.9);
+  \draw[<->,thick] (-1.65,4.25)--(1.65,4.25) node[midway,above,font=\small] {一格 one square = \SQ\,mm};
+\end{tikzpicture}
+\end{minipage}
+\capt{\textbf{1} 把磁鐵黏在棋子底部。\textbf{2} 電表接磁簧兩腳，把磁簧放在壓克力下方，磁簧的\textbf{一端}對準格子中心（不要正中間對正）。\textbf{3} 棋子放在格內任何位置都要導通；拿開或放到鄰格要斷開。不行就縮短距離或移動磁簧。}
+{\textbf{1} Glue a magnet under a piece. \textbf{2} Put the meter across the reed and hold the reed under the acrylic with \textbf{one end} of the glass under the square centre, not its middle. \textbf{3} It must close with the piece anywhere in the square and open when the piece is lifted or stands on a neighbour. If not, reduce the gap or shift the reed.}
+\warn{0.97\linewidth}{磁簧正中間對準直立磁鐵時是感應死點。把這一步找到的偏移量和距離記下來，後面每一格都照做。\quad
+{\color{soft}A reed centred under an upright magnet sits in a dead spot. Write down the offset and gap that work and use them for every square.}}
+
+% ============================== STEP 2 ==============================
+\steppage{2}{畫格線}{Mark the grid}
+\begin{minipage}[c]{0.25\linewidth}
+\begin{parts}
+\pitem{2}{洞洞板}{perfboards}
+\pitem{1}{鋼尺、筆}{ruler, pen}
+\end{parts}
+\capt{兩片洞洞板並排，畫出 8×8 格，每格 \SQ\,mm（總寬 \BOARD\,mm）。標上 a–h 和 1–8，\textbf{a1 在左下}。}
+{Put the two perfboards side by side and mark 8×8 squares of \SQ\,mm (\BOARD\,mm overall). Label files a–h and ranks 1–8 with \textbf{a1 at the bottom left}.}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.74\linewidth}\centering
+\begin{tikzpicture}[scale=1.75]
+  \filldraw[fill=pcb!55,draw=ink,thick] (0,0) rectangle (8,4);
+  \filldraw[fill=pcb!75,draw=ink,thick] (0,4) rectangle (8,8);
+  \foreach \i in {1,...,7}{\draw[ink,line width=0.5pt] (\i,0)--(\i,8) (0,\i)--(8,\i);}
+  \foreach \f/\n in {0/a,1/b,2/c,3/d,4/e,5/f,6/g,7/h}\node[font=\bfseries] at (\f+0.5,-0.35) {\n};
+  \foreach \r in {1,...,8}\node[font=\bfseries] at (-0.35,\r-0.5) {\r};
+  \filldraw[fill=legoY,draw=ink] (0,0) rectangle (1,1); \node[font=\bfseries] at (0.5,0.5) {a1};
+  \draw[<->,thick] (0,8.35)--(8,8.35) node[midway,above] {\BOARD\,mm};
+  \draw[<->,thick] (3,8.05)--(4,8.05);\node[font=\small,fill=white,inner sep=1pt] at (3.5,8.05) {\SQ};
+  \node[anchor=west,align=left,font=\small] at (8.25,6) {洞洞板 1\\perfboard 1\\(5–8 列 ranks)};
+  \node[anchor=west,align=left,font=\small] at (8.25,2) {洞洞板 2\\perfboard 2\\(1–4 列 ranks)};
+\end{tikzpicture}
+\end{minipage}
+
+% ============================== STEP 3 ==============================
+\steppage{3}{每格焊一組磁簧 + 二極體}{Solder a reed and a diode in every square}
+\begin{minipage}[c]{0.25\linewidth}
+\begin{parts}
+\pitem{64}{磁簧開關}{reed switches}
+\pitem{64}{1N4148}{diodes}
+\end{parts}
+\warn{0.9\linewidth}{磁簧是玻璃管。彎腳時用鉗子夾住靠玻璃的那一側再彎，不要直接折。\\
+{\color{soft}Reeds are glass. Hold the lead with pliers next to the glass while bending it.}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.73\linewidth}\centering
+\begin{tikzpicture}[scale=4.0]
+  \filldraw[fill=pcb!45,draw=ink,thick] (0,0) rectangle (4,3);
+  \draw[dashed,soft] (2,0)--(2,3) (0,1.5)--(4,1.5);
+  \node[font=\scriptsize,soft,anchor=south west] at (2.02,1.52) {格子中心 centre};
+  % LED strip zone
+  \fill[black!12] (0,1.25) rectangle (4,1.95);
+  \node[font=\small,soft] at (1.55,1.6) {LED 燈條之後貼這裡\quad strip goes here later};
+  % column wire (vertical, pink) and row wire (horizontal, blue)
+  \draw[wcol] (0.45,0)--(0.45,3);
+  \draw[wrow] (0,0.35)--(4,0.35);
+  % reed: one end under centre x=2
+  \begin{scope}[shift={(1.45,0.8)}]\reed\end{scope}
+  \begin{scope}[shift={(3.0,0.8)}]\dio\end{scope}
+  \draw[soft,line width=0.7pt] (0.5,0.8)--(0.45,0.8) (2.4,0.8)--(2.5,0.8) (3.5,0.8)--(3.7,0.8)--(3.7,0.35);
+  \fill[ink] (0.45,0.8) circle (0.05) (3.7,0.35) circle (0.05);
+  \node[call] (c1) at (0.45,2.55) {1}; \node[call] (c2) at (1.45,1.12) {2}; \node[call] (c3) at (3.0,1.12) {3}; \node[call] (c4) at (2.6,0.12) {4};
+  \node[font=\small,align=center,legoR,fill=white,draw=legoR,rounded corners=1mm] (st) at (3.0,2.5) {黑環朝列線\\stripe toward the row wire};
+  \draw[lead,legoR] (st.south) .. controls (3.5,1.9) and (3.4,1.2) .. (3.18,0.93);
+\end{tikzpicture}
+\end{minipage}
+\capt{\textbf{1} 行線（粉紅，直向）→ \textbf{2} 磁簧 → \textbf{3} 二極體 → \textbf{4} 列線（藍，橫向）。二極體的\textbf{黑環朝列線}。磁簧位置用步驟 1 找到的偏移。這一步先只焊磁簧和二極體，線在下一步拉。}
+{\textbf{1} column wire (pink, vertical) → \textbf{2} reed → \textbf{3} diode → \textbf{4} row wire (blue, horizontal). The \textbf{black stripe of the diode faces the row wire}. Place the reed with the offset found in step 1. Solder only the reeds and diodes now; the wires come next.}
+
+% ============================== STEP 4 ==============================
+\steppage{4}{拉 8 條列線、8 條行線}{Run 8 row wires and 8 column wires}
+\begin{minipage}[c]{0.25\linewidth}
+\begin{parts}
+\pitem{8}{藍線 45\,cm}{row wires}
+\pitem{8}{粉紅線 45\,cm}{column wires}
+\end{parts}
+\capt{列線接同一橫排 8 顆二極體；行線接同一直排 8 顆磁簧。線跨過兩片洞洞板的接縫。每條線約 45\,cm：板上 30\,cm，右側或下側留 15\,cm 接到 PYNQ。}
+{Each row wire joins the 8 diodes of one rank; each column wire joins the 8 reeds of one file. The wires bridge the seam between the two boards. Each wire is about 45\,cm: 30\,cm on the board plus a 15\,cm tail on the right or bottom edge for the PYNQ.}
+\warn{0.9\linewidth}{列線和行線交叉處不可碰到：一條走正面、一條走背面，或用有絕緣皮的線。\\
+{\color{soft}Rows and columns must not touch where they cross: run one set on each side, or use insulated wire.}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.74\linewidth}\centering
+\begin{tikzpicture}[scale=1.6]
+  \filldraw[fill=pcb!45,draw=ink,thick] (0,0) rectangle (8,8);
+  \draw[ink,line width=0.6pt] (0,4)--(8,4);
+  \foreach \r in {0,...,7}{\draw[wrow] (0.1,\r+0.18)--(8.9,\r+0.18); \node[font=\small\bfseries,legoB,anchor=west] at (8.95,\r+0.18) {R\r};}
+  \foreach \f in {0,...,7}{\draw[wcol] (\f+0.14,7.9)--(\f+0.14,-0.9); \node[font=\small\bfseries,legoP] at (\f+0.14,-1.12) {C\f};}
+  \foreach \f in {0,...,7}\foreach \r in {0,...,7}{
+    \begin{scope}[shift={(\f+0.45,\r+0.42)},scale=0.3]\reed\end{scope}
+    \begin{scope}[shift={(\f+0.83,\r+0.42)},scale=0.22]\dio\end{scope}
+    \draw[soft,line width=0.4pt] (\f+0.14,\r+0.42)--(\f+0.18,\r+0.42) (\f+0.94,\r+0.42)--(\f+0.94,\r+0.18);}
+  \foreach \f/\n in {0/a,1/b,2/c,3/d,4/e,5/f,6/g,7/h}\node[font=\bfseries] at (\f+0.5,8.3) {\n};
+  \foreach \r in {1,...,8}\node[font=\bfseries] at (-0.35,\r-0.5) {\r};
+\end{tikzpicture}
+\end{minipage}
+
+% ============================== STEP 5 ==============================
+\steppage{5}{檢查矩陣}{Check the matrix}
+\begin{minipage}[c]{0.40\linewidth}
+\begin{parts}
+\pitem{1}{三用電表（二極體檔）}{multimeter, diode range}
+\pitem{1}{磁鐵}{a magnet}
+\end{parts}
+\capt{\textbf{紅棒接行線 C、黑棒接列線 R。}磁鐵靠近該格：顯示約 0.6\,V。拿開：開路。64 格都測一次。\\[1mm]表棒對調應該永遠開路；若導通，那一格的二極體焊反了。}
+{\textbf{Red probe on the column wire, black probe on the row wire.} Magnet near the square: about 0.6\,V. Magnet away: open. Test all 64.\\[1mm]With the probes swapped it must always read open; if it conducts, the diode in that square is backwards.}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.57\linewidth}\centering
+\begin{tikzpicture}[scale=1.8]
+  % 2x2 schematic
+  \foreach \c in {0,1}{\draw[wcol] (\c*3,3.6)--(\c*3,-0.3); \node[legoP,font=\bfseries] at (\c*3,3.85) {C\c};}
+  \foreach \r in {0,1}{\draw[wrow] (-0.4,\r*1.8)--(5.6,\r*1.8); \node[legoB,font=\bfseries,anchor=west] at (5.65,\r*1.8) {R\r};}
+  \foreach \c in {0,1}\foreach \r in {0,1}{
+    \draw[line width=0.8pt] (\c*3,\r*1.8+1.0)--(\c*3+0.5,\r*1.8+1.0) (\c*3+1.1,\r*1.8+1.0)--(\c*3+1.5,\r*1.8+1.0) (\c*3+2.1,\r*1.8+1.0)--(\c*3+2.4,\r*1.8+1.0)--(\c*3+2.4,\r*1.8);
+    \draw[line width=0.8pt] (\c*3+0.5,\r*1.8+1.0)--(\c*3+1.05,\r*1.8+1.25);
+    \fill (\c*3,\r*1.8+1.0) circle (0.05) (\c*3+2.4,\r*1.8) circle (0.05) (\c*3+0.5,\r*1.8+1.0) circle (0.04) (\c*3+1.1,\r*1.8+1.0) circle (0.04);
+    \filldraw[fill=diode,draw=ink,line width=0.8pt] (\c*3+1.5,\r*1.8+0.78)--(\c*3+1.5,\r*1.8+1.22)--(\c*3+2.0,\r*1.8+1.0)--cycle;
+    \draw[line width=1.2pt] (\c*3+2.0,\r*1.8+0.78)--(\c*3+2.0,\r*1.8+1.22);
+    \draw[line width=0.8pt] (\c*3+2.0,\r*1.8+1.0)--(\c*3+2.1,\r*1.8+1.0);}
+  \node[font=\small,soft] at (0.8,1.55) {磁簧 reed};
+  \node[font=\small,soft] at (1.75,0.55) {1N4148};
+  \draw[lead,legoR] (-1.0,3.1) node[left,font=\small\bfseries,legoR] {紅棒 red} -- (-0.05,3.1);
+  \draw[lead] (-1.0,0) node[left,font=\small\bfseries] {黑棒 black} -- (-0.45,0);
+\end{tikzpicture}
+\end{minipage}
+
+% ============================== STEP 6 ==============================
+\steppage{6}{貼 LED 燈條}{Stick down the LED strips}
+\begin{minipage}[c]{0.25\linewidth}
+\begin{parts}
+\pitem{8}{燈條，每條 8 顆}{strips of 8 LEDs}
+\pitem{21}{短跳線}{short jumpers}
+\end{parts}
+\capt{在銅墊中間的剪線處剪開。每排一條，LED 對準格子中心。\textbf{照箭頭蛇行：}第 1 排由 a 到 h，第 2 排由 h 到 a……每條尾端的 DO 接下一條的 DI，5V 和 GND 也接過去。}
+{Cut on the line across the copper pads. One strip per rank, each LED on a square centre. \textbf{Follow the arrows in a zig-zag:} rank 1 runs a→h, rank 2 runs h→a, and so on. Join DO at the end of each strip to DI of the next, and carry 5V and GND across too.}
+\warn{0.9\linewidth}{燈條上的箭頭是資料方向，必須跟圖一致。\\{\color{soft}The arrows printed on the strip show the data direction and must match the picture.}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.74\linewidth}\centering
+\begin{tikzpicture}[scale=1.65]
+  \filldraw[fill=pcb!30,draw=ink,thick] (0,0) rectangle (8,8);
+  \foreach \i in {1,...,7}{\draw[soft,line width=0.3pt] (\i,0)--(\i,8) (0,\i)--(8,\i);}
+  \foreach \r in {0,...,7}{
+    \filldraw[fill=white,draw=ink,line width=0.7pt] (0.08,\r+0.33) rectangle (7.92,\r+0.67);
+    \foreach \f in {0,...,7}{\begin{scope}[shift={(\f+0.5,\r+0.5)},scale=0.55]\led\end{scope}}
+    \pgfmathparse{int(mod(\r,2))}
+    \ifnum\pgfmathresult=0 \draw[-{Stealth[length=3mm]},legoG,line width=1.4pt] (0.75,\r+0.5)--(1.25,\r+0.5);
+      \draw[-{Stealth[length=3mm]},legoG,line width=1.4pt] (6.75,\r+0.5)--(7.25,\r+0.5);
+    \else \draw[-{Stealth[length=3mm]},legoG,line width=1.4pt] (7.25,\r+0.5)--(6.75,\r+0.5);
+      \draw[-{Stealth[length=3mm]},legoG,line width=1.4pt] (1.25,\r+0.5)--(0.75,\r+0.5);\fi}
+  \foreach \r in {0,2,4,6}{\draw[legoG,line width=1.6pt] (7.92,\r+0.5) .. controls (8.5,\r+0.5) and (8.5,\r+1.5) .. (7.92,\r+1.5);}
+  \foreach \r in {1,3,5}{\draw[legoG,line width=1.6pt] (0.08,\r+0.5) .. controls (-0.5,\r+0.5) and (-0.5,\r+1.5) .. (0.08,\r+1.5);}
+  \draw[lead,legoG,line width=1.4pt] (-1.5,0.5) node[left,font=\bfseries,align=right] {DI\\資料進\\data in} -- (0.05,0.5);
+  \node[call] at (0.5,0.5) {0}; \node[call] at (7.5,0.5) {7}; \node[call] at (7.5,1.5) {8}; \node[call,inner sep=0.5pt] at (0.5,1.5) {15}; \node[call,inner sep=0.5pt] at (0.5,7.5) {63};
+  \foreach \f/\n in {0/a,1/b,2/c,3/d,4/e,5/f,6/g,7/h}\node[font=\bfseries] at (\f+0.5,-0.3) {\n};
+  \foreach \r in {1,...,8}\node[font=\bfseries] at (8.75,\r-0.5) {\r};
+\end{tikzpicture}
+\end{minipage}
+
+% ============================== STEP 7 ==============================
+\steppage{7}{做分隔格}{Make the light dividers}
+\begin{minipage}[c]{0.30\linewidth}
+\begin{parts}
+\pitem{18}{長條 \BOARD×\GRIDH\,mm}{strips \BOARD×\GRIDH\,mm}
+\end{parts}
+\capt{每條每隔 \SQ\,mm 切一道到一半高度的槽（共 9 道，含兩端）。9 條槽朝上、9 條槽朝下，十字交叉卡成蛋盒格。底邊在燈條和線經過的地方再切小缺口。}
+{Cut a slot to half height every \SQ\,mm (9 slots, ends included). Nine strips slots-up and nine slots-down interlock into an egg-crate. Notch the bottom edge where strips and wires pass.}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.67\linewidth}\centering
+\begin{tikzpicture}[scale=1.4]
+  % one strip, front view
+  \filldraw[fill=black!70,draw=ink,thick] (0,0) rectangle (10.4,1.2);
+  \foreach \i in {0,...,8}{\fill[white] ({\i*1.3-0.05},0.6) rectangle ({\i*1.3+0.05},1.25);}
+  \draw[<->,thick] (1.3,1.55)--(2.6,1.55) node[midway,above,font=\small] {\SQ\,mm};
+  \draw[<->,thick] (10.7,0)--(10.7,1.2) node[midway,right,font=\small] {\GRIDH\,mm};
+  \node[font=\small] at (5.2,-0.35) {×9 槽朝上 slots up\quad +\quad ×9 槽朝下 slots down};
+  % iso crate
+  \begin{scope}[shift={(5.2,-4.2)},iso,scale=0.8]
+    \foreach \i in {-4,...,4}{
+      \filldraw[fill=black!60,draw=ink,line width=0.5pt] ({\i},-4,0)--({\i},4,0)--({\i},4,0.9)--({\i},-4,0.9)--cycle;}
+    \foreach \i in {-4,...,4}{
+      \filldraw[fill=black!80,draw=ink,line width=0.5pt] (-4,{\i},0)--(4,{\i},0)--(4,{\i},0.9)--(-4,{\i},0.9)--cycle;}
+  \end{scope}
+\end{tikzpicture}
+\end{minipage}
+
+% ============================== STEP 8 ==============================
+\steppage{8}{疊起來}{Stack the layers}
+\begin{minipage}[c]{0.26\linewidth}
+\capt{由下往上：\\\textbf{1} 底板\\\textbf{2} 洞洞板（磁簧矩陣 + 燈條）\\\textbf{3} 分隔格\\\textbf{4} 乳白壓克力\\\textbf{5} 棋子}
+{Bottom to top:\\\textbf{1} base board\\\textbf{2} perfboards with reed matrix and LED strips\\\textbf{3} dividers\\\textbf{4} opal acrylic\\\textbf{5} pieces}
+\warn{0.9\linewidth}{先用膠帶暫時固定，全部測過再上膠。\\{\color{soft}Hold it with tape until everything is tested, then glue.}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.72\linewidth}\centering
+\begin{tikzpicture}[iso,scale=1.0]
+  \foreach \p in {(-4.3,-4.3),(4.3,-4.3),(4.3,4.3)}{\draw[dashed,soft,line width=0.6pt] \p+(0,0,0.3)--+(0,0,9.2);}
+  \slab{0}{0.3}{4.7}{legoY} \node[call] at (-6.0,-4.7,0.2) {1};
+  \slab{2.0}{2.12}{4.3}{pcb}
+  \foreach \r in {-3.5,-2.5,...,3.5}{\filldraw[fill=white,draw=ink,line width=0.3pt] (-4.2,{\r-0.15},2.12)--(4.2,{\r-0.15},2.12)--(4.2,{\r+0.15},2.12)--(-4.2,{\r+0.15},2.12)--cycle;}
+  \node[call] at (-6.0,-4.7,2.1) {2};
+  \begin{scope}[shift={(0,0,4.2)}]
+    \foreach \i in {-4,...,4}{\filldraw[fill=black!60,draw=ink,line width=0.4pt] ({\i*1.075},-4.3,0)--({\i*1.075},4.3,0)--({\i*1.075},4.3,0.7)--({\i*1.075},-4.3,0.7)--cycle;}
+    \foreach \i in {-4,...,4}{\filldraw[fill=black!80,draw=ink,line width=0.4pt] (-4.3,{\i*1.075},0)--(4.3,{\i*1.075},0)--(4.3,{\i*1.075},0.7)--(-4.3,{\i*1.075},0.7)--cycle;}
+  \end{scope}
+  \node[call] at (-6.0,-4.7,4.5) {3};
+  \slab[fill opacity=0.85]{6.6}{6.75}{4.5}{white} \isogrid{6.75}{4.3}
+  \node[call] at (-6.0,-4.7,6.7) {4};
+  \foreach \x/\y in {-3.2/-3.2,-1.1/-3.2,1.1/-3.2,3.2/-3.2,-2.1/2.9,2.1/2.9}{
+    \begin{scope}[shift={(\x,\y,8.6)}]
+      \filldraw[fill=white,draw=ink,line width=0.6pt] (0,0,0) ellipse [x radius=0.42cm,y radius=0.18cm];
+      \filldraw[fill=white,draw=ink,line width=0.6pt] (-0.45,0,0)--(-0.2,0,1.0)--(0.2,0,1.0)--(0.45,0,0);
+      \filldraw[fill=white,draw=ink,line width=0.6pt] (0,0,1.2) circle (0.25cm);
+    \end{scope}}
+  \node[call] at (-6.0,-4.7,8.8) {5};
+\end{tikzpicture}
+\end{minipage}
+
+% ============================== STEP 9 ==============================
+\steppage{9}{接到 PYNQ-Z2}{Wire it to the PYNQ-Z2}
+\begin{minipage}[c]{0.50\linewidth}
+\renewcommand{\arraystretch}{1.3}\large
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{線 Wire} & \textbf{接頭 Connector} & \textbf{腳 Pin} & \textbf{FPGA}\\
+\midrule
+\rowcolor{legoB!15} R0 \ (第 1 列 rank 1) & PMOD A & 1 & Y18\\
+\rowcolor{legoB!15} R1 & PMOD A & 2 & Y19\\
+\rowcolor{legoB!15} R2 & PMOD A & 3 & Y16\\
+\rowcolor{legoB!15} R3 & PMOD A & 4 & Y17\\
+\rowcolor{legoB!15} R4 & PMOD A & 7 & U18\\
+\rowcolor{legoB!15} R5 & PMOD A & 8 & U19\\
+\rowcolor{legoB!15} R6 & PMOD A & 9 & W18\\
+\rowcolor{legoB!15} R7 \ (第 8 列 rank 8) & PMOD A & 10 & W19\\
+\rowcolor{legoP!18} C0 \ (a 行 file a) & PMOD B & 1 & W14\\
+\rowcolor{legoP!18} C1 & PMOD B & 2 & Y14\\
+\rowcolor{legoP!18} C2 & PMOD B & 3 & T11\\
+\rowcolor{legoP!18} C3 & PMOD B & 4 & T10\\
+\rowcolor{legoP!18} C4 & PMOD B & 7 & V16\\
+\rowcolor{legoP!18} C5 & PMOD B & 8 & W16\\
+\rowcolor{legoP!18} C6 & PMOD B & 9 & V12\\
+\rowcolor{legoP!18} C7 \ (h 行 file h) & PMOD B & 10 & W13\\
+\rowcolor{legoG!18} LED DI & Arduino & AR0 & T14\\
+\rowcolor{black!10} GND & Arduino & GND & —\\
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.47\linewidth}\centering
+\begin{tikzpicture}[scale=1.35]
+  \foreach \name/\y/\c in {PMOD A/3.2/legoB,PMOD B/0/legoP}{
+    \filldraw[fill=black!80,draw=ink,thick] (0,\y) rectangle (7.2,\y+2.2);
+    \node[font=\bfseries,anchor=south west] at (0,\y+2.25) {\name};
+    \foreach \i/\t/\b in {0/1/7,1/2/8,2/3/9,3/4/10}{
+      \filldraw[fill=\c,draw=white,line width=0.8pt] (\i*1.2+0.3,\y+1.25) rectangle (\i*1.2+0.9,\y+1.85);
+      \filldraw[fill=\c,draw=white,line width=0.8pt] (\i*1.2+0.3,\y+0.35) rectangle (\i*1.2+0.9,\y+0.95);
+      \node[white,font=\small\bfseries] at (\i*1.2+0.6,\y+1.55) {\t};
+      \node[white,font=\small\bfseries] at (\i*1.2+0.6,\y+0.65) {\b};}
+    \foreach \i/\t/\b/\l in {4/5/11/GND,5/6/12/3V3}{
+      \filldraw[fill=black!45,draw=white,line width=0.8pt] (\i*1.2+0.3,\y+1.25) rectangle (\i*1.2+0.9,\y+1.85);
+      \filldraw[fill=black!45,draw=white,line width=0.8pt] (\i*1.2+0.3,\y+0.35) rectangle (\i*1.2+0.9,\y+0.95);
+      \node[white,font=\scriptsize\bfseries] at (\i*1.2+0.6,\y+1.55) {\t};
+      \node[white,font=\scriptsize\bfseries] at (\i*1.2+0.6,\y+0.65) {\b};
+      \node[font=\scriptsize,white] at (\i*1.2+0.6,\y+0.14) {\l};}}
+  \node[font=\small,soft,align=center] at (3.6,-0.6) {腳位編號示意；以板上絲印的 pin 1 標記為準\\numbering sketch: trust the pin-1 mark printed on the board};
+\end{tikzpicture}
+\warn{0.92\linewidth}{每個 PMOD 的 5、6、11、12 腳是 GND 和 3.3\,V，不要接訊號線。\\{\color{soft}Pins 5, 6, 11, 12 of each PMOD are GND and 3.3\,V. No signal wires there.}}
+\end{minipage}
+
+% ============================== STEP 10 ==============================
+\steppage{10}{接電源}{Connect the power}
+\begin{minipage}[c]{0.30\linewidth}
+\begin{parts}
+\pitem{1}{5\,V 4\,A 變壓器}{5\,V 4\,A adapter}
+\pitem{2}{粗線（紅、黑）}{thick wires, red and black}
+\end{parts}
+\capt{5V 和 GND 從燈條\textbf{頭尾兩端}都接進去，尾端才不會偏暗。變壓器的 GND、燈條的 GND、PYNQ 的 GND 三者相連。}
+{Feed 5V and GND into \textbf{both ends} of the LED chain so the far end is not dim. Adapter GND, strip GND and PYNQ GND are all joined.}
+\warn{0.9\linewidth}{先接好 GND 再插電。紅線不可碰到 PYNQ 的任何腳位。\\{\color{soft}Connect GND before plugging in. The red 5\,V wire must never touch any PYNQ pin.}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.67\linewidth}\centering
+\begin{tikzpicture}[scale=1.4]
+  \filldraw[fill=black!80,draw=ink,thick] (0,3) rectangle (2.6,5); \node[white,font=\bfseries,align=center] at (1.3,4) {5 V\\4 A};
+  \filldraw[fill=white,draw=ink,thick] (5,2.2) rectangle (11,5.8); \node[font=\bfseries,align=center] at (8,4) {LED 燈條\\64 × WS2812B};
+  \filldraw[fill=legoP,draw=ink,thick] (5.5,-1.6) rectangle (10.5,0.6); \node[font=\bfseries] at (8,-0.5) {PYNQ-Z2};
+  \draw[legoR,line width=2.2pt] (2.6,4.6)--(5,4.6);
+  \node[font=\small\bfseries,legoR] at (3.05,4.9) {+5V};
+  \draw[ink,line width=2.2pt] (2.6,3.4)--(5,3.4);
+  \node[font=\small\bfseries] at (3.1,3.1) {GND};
+  \draw[legoR,line width=2.2pt] (3.6,4.6)--(3.6,6.5)--(11.6,6.5)--(11.6,4.6)--(11,4.6);
+  \draw[ink,line width=2.2pt] (4.2,3.4)--(4.2,1.5)--(12.2,1.5)--(12.2,3.4)--(11,3.4);
+  \draw[ink,line width=2.2pt] (6.3,1.5)--(6.3,0.6);
+  \node[font=\small\bfseries,anchor=east] at (6.15,0.85) {GND};
+  \draw[legoG,line width=2.2pt] (8.6,0.6)--(8.6,1.0)--(3.2,1.0)--(3.2,2.6)--(5,2.6);
+  \node[legoG,font=\small\bfseries,anchor=west] at (8.75,0.82) {AR0 → DI};
+  \fill (3.6,4.6) circle (0.09) (4.2,3.4) circle (0.09) (6.3,1.5) circle (0.09);
+  \node[font=\small,soft] at (11.3,6.8) {尾端 far end};
+\end{tikzpicture}
+\end{minipage}
+
+% ============================== STEP 11 ==============================
+\steppage{11}{第一次通電}{First power-on}
+\begin{minipage}[t]{0.48\linewidth}
+\capt{\textbf{1} 把 \texttt{magic\_chess.bit}、\texttt{magic\_chess.hwh} 和 \texttt{sw/} 複製到 PYNQ，執行 \texttt{make -C sw/c libengine.so}。}
+{\textbf{1} Copy \texttt{magic\_chess.bit}, \texttt{magic\_chess.hwh} and \texttt{sw/} to the PYNQ and run \texttt{make -C sw/c libengine.so}.}
+\capt{\textbf{2} 執行 \texttt{python3 sw/pynq/bringup.py}。它會先印出 ID（應為 \texttt{CHS1}）。}
+{\textbf{2} Run \texttt{python3 sw/pynq/bringup.py}. It first prints the ID, which must be \texttt{CHS1}.}
+\capt{\textbf{3} LED 測試：一顆白燈從 a1 走到 h1，再 a2 到 h2……順序不對就改 \texttt{chess\_hw.py} 開頭的 \texttt{LED\_} 開關，不用重焊。}
+{\textbf{3} LED test: one white light walks a1→h1, then a2→h2, and so on. If the order is wrong, change the \texttt{LED\_} switches at the top of \texttt{chess\_hw.py}; no resoldering.}
+\capt{\textbf{4} 磁簧測試：螢幕顯示 8×8 佔位圖，有棋子的格子亮綠燈。每格放一次棋子確認。方向反了改 \texttt{REED\_FLIP\_}。}
+{\textbf{4} Reed test: an 8×8 occupancy map is printed and occupied squares glow green. Put a piece on every square once. If mirrored, change \texttt{REED\_FLIP\_}.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}
+\vspace{2mm}
+{\Large\bfseries 故障排除\quad{\color{soft}Troubleshooting}}\par\vspace{2mm}
+\renewcommand{\arraystretch}{1.3}\small
+\begin{tabular}{@{}p{0.40\linewidth}p{0.56\linewidth}@{}}
+\toprule
+整排或整列沒反應\newline{\color{soft}A whole rank or file is dead} & 該條列線/行線斷了或沒插好。\newline{\color{soft}That row or column wire is broken or unplugged.}\\
+單格沒反應\newline{\color{soft}One square is dead} & 二極體反向，或磁簧在死點（步驟 1）。\newline{\color{soft}Diode reversed, or reed in the dead spot (step 1).}\\
+沒放棋子卻顯示有\newline{\color{soft}Ghost pieces} & 漏焊二極體，或列線碰到行線。\newline{\color{soft}A diode is missing, or a row touches a column.}\\
+讀值亂跳\newline{\color{soft}Readings flicker} & 線太長：行線各加 10\,kΩ 上拉到 3.3\,V。\newline{\color{soft}Long wires: add 10\,kΩ pull-ups from each column to 3.3\,V.}\\
+LED 亂閃或顏色錯\newline{\color{soft}LEDs flicker or wrong colours} & 3.3\,V 訊號對 5\,V 燈條偏低：資料線加 74AHCT125 電位轉換，並確認 GND 有共接。\newline{\color{soft}3.3\,V data is marginal for a 5\,V strip: add a 74AHCT125 level shifter and check the common ground.}\\
+後段 LED 偏暗偏黃\newline{\color{soft}Far LEDs dim or yellow} & 電源沒有從兩端灌入（步驟 10）。\newline{\color{soft}Power is not injected at both ends (step 10).}\\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+% ============================== STEP 12 ==============================
+\steppage{12}{下棋}{Play}
+\begin{minipage}[c]{0.38\linewidth}
+\capt{\textbf{你走棋：}直接走。拿起棋子時，能去的格子會亮暗綠色。}
+{\textbf{Your move:} just make it. While a piece is lifted, the squares it can reach glow dim green.}
+\capt{\textbf{吃子：先拿走被吃的棋子，}再把自己的棋子放上去。棋盤只知道哪格有棋子，靠這個順序分辨你吃了哪一顆。}
+{\textbf{Capturing: lift the captured piece off first,} then put your piece there. The board only senses occupied squares; this order tells it which piece was taken.}
+\capt{\textbf{FPGA 走棋：}藍色格的棋子拿起來，放到綠色格。吃過路兵、入堡時把相關的棋子都擺到正確位置。}
+{\textbf{The FPGA moves:} pick up the piece on the blue square and put it on the green one. For en passant and castling, place every piece involved where it belongs.}
+\capt{\textbf{升變}一律升皇后。}{\textbf{Promotion} is always to a queen.}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.60\linewidth}\centering
+\begin{tikzpicture}[scale=1.2]
+  \foreach \f in {0,...,7}\foreach \r in {0,...,7}{\pgfmathparse{int(mod(\f+\r,2))}
+    \ifnum\pgfmathresult=0 \fill[black!30] (\f,\r) rectangle (\f+1,\r+1);\else \fill[white] (\f,\r) rectangle (\f+1,\r+1);\fi}
+  \fill[legoB] (6,7) rectangle (7,8); \fill[legoG] (5,5) rectangle (6,6);
+  \fill[legoG!35!black] (2,2) rectangle (3,3) (4,2) rectangle (5,3) (0,2) rectangle (1,3);
+  \fill[legoR] (3,3) rectangle (4,4); \fill[diode] (4,0) rectangle (5,1);
+  \draw[ink,thick] (0,0) rectangle (8,8);
+  \foreach \i in {1,...,7}{\draw[ink,line width=0.4pt] (\i,0)--(\i,8) (0,\i)--(8,\i);}
+  \draw[-{Stealth[length=4mm]},line width=2pt] (6.5,7.5)--(5.6,5.75);
+  \begin{scope}[shift={(8.6,7.6)}]
+    \foreach \c/\zh/\en [count=\i from 0] in {legoB/拿起/pick up,legoG/放下/put down,legoG!35!black/可以走/can go here,diode/被將軍；或問你吃了哪顆/check; or which one taken?,legoR/擺錯了/wrong}{
+      \filldraw[fill=\c,draw=ink] (0,-\i*1.15) rectangle (0.6,-\i*1.15-0.6);
+      \node[anchor=west,align=left,font=\small] at (0.75,-\i*1.15-0.3) {\zh\\[-1mm]{\color{soft}\en}};}
+  \end{scope}
+\end{tikzpicture}
+\end{minipage}
+\par\vfill
+
+\end{document}
