@@ -36,6 +36,13 @@ set_property -dict {PACKAGE_PIN J18 IOSTANDARD TMDS_33} [get_ports {hdmi_tx_data
 set_property -dict {PACKAGE_PIN H18 IOSTANDARD TMDS_33} [get_ports {hdmi_tx_data_n[2]}]
 set_property -dict {PACKAGE_PIN R19 IOSTANDARD LVCMOS33} [get_ports {hdmi_tx_hpd[0]}]
 
+# The PS clock, the pixel clock (with rgb2dvi's serial clocks) and the video stream clock only meet
+# in asynchronous FIFOs and synchronisers. (Synthesis reports "no valid object" for this line because
+# the IP clocks do not exist yet at that stage; implementation applies it.)
+set_clock_groups -asynchronous -group [get_clocks clk_fpga_0] \
+    -group [get_clocks -include_generated_clocks clk_out1_system_pixclk_0] \
+    -group [get_clocks clk_out2_system_pixclk_0]
+
 # Slow asynchronous board I/O: no timing relationship to the clock.
 set_false_path -to   [get_ports {row_n[*] led_din hdmi_tx_hpd[*]}]
 set_false_path -from [get_ports {col_n[*]}]
