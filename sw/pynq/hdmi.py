@@ -9,6 +9,7 @@ HdmiOut pushes it to the screen on the PYNQ: Game(hw, show=HdmiOut(hw.ol)).
 Everything that does not change between frames (board, frames, labels, piece images) is
 drawn once and cached, so a frame costs one image copy plus the pieces and a few texts.
 """
+import atexit
 import math
 import os
 from functools import lru_cache
@@ -267,13 +268,40 @@ class HdmiOut:
         from pynq.lib.video import PIXEL_RGB, VideoMode
 
         mode = VideoMode(W, H, 24)
+        self._gpio = None
         if hasattr(out, "ip_dict"):
             self.ch, self.order = _vdma_channel(out), CHANNEL_ORDER
+            if "video_status" in out.ip_dict:
+                from pynq import MMIO
+
+                self._gpio = MMIO(out.ip_dict["video_status"]["phys_addr"], 0x200)
+                self._gpio.write(0x128, 1)  # let the GPIO latch input changes
             self.ch.mode = mode
         else:  # pynq converts the colour space itself
             self.ch, self.order = out, (0, 1, 2)
             out.configure(mode, PIXEL_RGB)
         self.ch.start()
+        atexit.register(self.close)
+
+    def close(self):
+        """Stop the output. Must happen before the bitstream is reloaded (see chess_hw._quiesce_video);
+        registered with atexit so a normal exit, quit or Ctrl-C does it."""
+        if self.ch is not None:
+            ch, self.ch = self.ch, None
+            ch.stop()  # waits until the VDMA has halted
+
+    def status(self):
+        """(locked, disturbed) from the stream-to-video bridge, or None if the bitstream has no status port.
+
+        locked: frames are aligned with the video timing right now. disturbed: lock or a FIFO flag
+        changed since the previous call, i.e. the picture glitched in between.
+        """
+        if self._gpio is None:
+            return None
+        changed = bool(self._gpio.read(0x120) & 1)
+        if changed:
+            self._gpio.write(0x120, 1)  # write 1 to clear
+        return bool(self._gpio.read(0) & 1), changed
 
     def __call__(self, state):
         img = draw(state)
