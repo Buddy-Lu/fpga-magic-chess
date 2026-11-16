@@ -45,6 +45,16 @@ assert sorted(led_index(s) for s in range(64)) == list(range(64))
 assert led_index(0) == 0 and led_index(8) == 15 and led_index(15) == 8
 print("PASS led mapping")
 
+# 3b. Move notation for the screen.
+def lan(f, uci):
+    p = engine.fen(f)
+    return engine.lan(p, next(m for m in engine.legal_moves(p) if engine.uci(m) == uci))
+
+assert lan(engine.START_FEN, "g1f3") == "Ng1-f3" and lan(KIWI, "e1g1") == "O-O" and lan(KIWI, "e1c1") == "O-O-O"
+assert lan(KIWI, "e5f7") == "Ne5xf7" and lan("4k3/8/8/3pP3/8/8/8/4K3 w - d6", "e5d6") == "e5xd6"
+assert lan("4k3/P7/8/8/8/8/8/4K3 w - -", "a7a8q") == "a7-a8=Q+" and lan("6k1/5ppp/8/8/8/8/8/R3K3 w Q -", "a1a8") == "Ra1-a8#"
+print("PASS move notation")
+
 # 4. Whole games: a robot plays random legal moves on the simulated board.
 game.SETTLE_S = 0
 
@@ -82,14 +92,30 @@ class Robot(game.Game):
             self.hw.board = engine.make(self.pos, m).occ()
 
 
+# The first two games (one per colour) also render every published state as an HDMI frame.
+frames = []
+try:
+    import hdmi
+
+    def show(state):
+        frames.append(hdmi.draw(state))
+        assert frames[-1].shape == (hdmi.H, hdmi.W, 3) and frames[-1].dtype == "uint8"
+except ImportError:  # no PIL on this machine
+    show = None
+
 random.seed(1)
 results = []
 for i in range(6):
-    g = Robot(SimHW(), human_white=i % 2 == 0, max_depth=3, budget_s=0.5, compare_sw=False)
+    g = Robot(SimHW(), human_white=i % 2 == 0, max_depth=3, budget_s=0.5, compare_sw=i < 2, show=show if i < 2 else None)
     try:
         results.append(g.play())
     except Stop:
         results.append("unfinished")
     assert g.hw.board == g.pos.occ()
 print("PASS 6 games:", results)
+if show:
+    assert len(frames) > 100 and (frames[0] != frames[-1]).any()
+    for s, want in ((0, "+0.00"), (-35, "-0.35"), (29999, "+M1"), (29997, "+M2"), (-29998, "-M1")):
+        assert hdmi._eval_text(s) == want, (s, hdmi._eval_text(s))
+    print("PASS %d HDMI frames" % len(frames))
 print("ALL PASS")

@@ -17,7 +17,8 @@ REED_FLIP_COLS = False   # True if matrix column 0 ended up on file h
 LED_SERPENTINE = True    # strips zig-zag: rank 1 runs a->h, rank 2 runs h->a, ...
 LED_FLIP_ROWS = False    # True if the strip starts at rank 8
 LED_FLIP_COLS = False    # True if the strip starts at file h
-LED_MAX = 64             # brightness cap per channel (0..255): 64 LEDs at full white draw ~3.8 A
+FCLK_MHZ = 50            # PL clock the bitstream was built for (second argument of vivado/build.tcl)
+LED_MAX = 64            # brightness cap per channel (0..255): 64 LEDs at full white draw ~3.8 A
 
 
 def led_index(sq):
@@ -54,8 +55,14 @@ class ChessHW:
         from pynq import MMIO, Clocks, Overlay
 
         self.ol = Overlay(bitfile)
-        ip = self.ol.ip_dict["chess"]
+        d = self.ol.ip_dict  # pynq 2.5 lists a module-reference block under its AXI interface name
+        ip = d.get("chess") or d["chess/s_axi"]
         self.mmio = MMIO(ip["phys_addr"], ip["addr_range"])
+        # The reed, LED and video timing in the PL all assume the clock the bitstream was built for.
+        # pynq only programs the dividers from the .hwh; if the board's PLL differs from the one
+        # Vivado assumed, the clock comes out wrong (31.25 instead of 50 MHz on the first build).
+        if abs(Clocks.fclk0_mhz - FCLK_MHZ) > 0.5:
+            Clocks.fclk0_mhz = FCLK_MHZ
         self.clk_hz = Clocks.fclk0_mhz * 1e6
         if self.mmio.read(ID) != 0x43485331:
             raise RuntimeError("magic_chess ID register mismatch: wrong bitstream?")

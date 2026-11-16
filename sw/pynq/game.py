@@ -50,12 +50,17 @@ def root_search(hw, pos, depth, moves):
     return alpha, best, nodes, secs, scores
 
 
-def think(hw, pos, max_depth=6, budget_s=5.0):
-    """Iterative deepening at the root; the previous iteration orders the root moves."""
+def think(hw, pos, max_depth=6, budget_s=5.0, on_depth=None):
+    """Iterative deepening at the root; the previous iteration orders the root moves.
+
+    on_depth(info) is called after every finished iteration (progress display).
+    """
     moves, t0, info = engine.legal_moves(pos), time.monotonic(), None
     for depth in range(1, min(max_depth, 9) + 1):
         score, best, nodes, secs, scores = root_search(hw, pos, depth, moves)
         info = dict(depth=depth, score=score, best=best, nodes=nodes, pl_seconds=secs)
+        if on_depth:
+            on_depth(info)
         moves.sort(key=lambda m: -scores[m])
         # ponytail: the PL search cannot be aborted, so stop early instead. Each extra
         # ply costs roughly 6x; add an abort bit to chess_axi if finer time control is needed.
@@ -99,14 +104,18 @@ class Game:
         self.show = show or (lambda state: None)
         self.compare_sw = compare_sw
         self.pos = engine.fen()
-        self.state = dict(pos=self.pos, last=0, score=0, depth=0, hw_nps=0, sw_nps=0, status="setup")
+        self.moves = []  # game so far in long algebraic notation, for the screen
+        self.state = dict(pos=self.pos, last=0, score=0, depth=0, nodes=0, hw_nps=0, sw_nps=0, status="setup",
+                          moves=self.moves, flip=not human_white, check=False)
+        self._shown = 0.0
 
     def idle(self):
         time.sleep(POLL_S)
 
     def _publish(self, **kw):
-        self.state.update(pos=self.pos, **kw)
+        self.state.update(pos=self.pos, check=engine.in_check(self.pos), **kw)
         self.show(self.state)
+        self._shown = time.monotonic()
 
     def _wait_board(self, want, colours):
         """Block until the board shows occupancy `want`; wrong squares glow red."""
@@ -159,19 +168,24 @@ class Game:
             self.idle()
 
     def _engine_move(self):
-        self._publish(status="thinking")
-        info = think(self.hw, self.pos, self.max_depth, self.budget_s)
-        hw_nps = info["nodes"] / info["pl_seconds"] if info["pl_seconds"] else 0
-        sw_nps = self.state["sw_nps"]
+        white = (lambda s: -s) if self.human_white else (lambda s: s)  # engine's score -> white's point of view
+
+        def progress(i):  # the first iterations take milliseconds: do not redraw the screen for each
+            if time.monotonic() - self._shown > 0.3:
+                self._publish(depth=i["depth"], score=white(i["score"]), nodes=i["nodes"])
+
+        self._publish(status="thinking", depth=0)
+        info = think(self.hw, self.pos, self.max_depth, self.budget_s, progress)
+        m = info["best"]
+        leds = [0] * 64
+        leds[m & 63], leds[m >> 6 & 63] = BLUE, GREEN
+        self.hw.leds(leds)  # the move goes out before the ARM benchmark below, which can take a second
+        self._publish(status="move the engine's piece", last=m, score=white(info["score"]), depth=info["depth"],
+                      nodes=info["nodes"], hw_nps=info["nodes"] / info["pl_seconds"] if info["pl_seconds"] else 0)
         if self.compare_sw:  # same position on the ARM core, for the speed-up figure
             t = time.perf_counter()
             _, _, n = engine.search(self.pos, min(info["depth"], 5))
-            sw_nps = n / max(time.perf_counter() - t, 1e-9)
-        m = info["best"]
-        self._publish(status="move the engine's piece", last=m, score=-info["score"] if self.human_white else info["score"],
-                      depth=info["depth"], hw_nps=hw_nps, sw_nps=sw_nps)
-        leds = [0] * 64
-        leds[m & 63], leds[m >> 6 & 63] = BLUE, GREEN
+            self._publish(sw_nps=n / max(time.perf_counter() - t, 1e-9))
         after = engine.make(self.pos, m)
         # Wait for the human to carry out the move; anything else that differs is not red here
         # because pieces are in the air while they do it.
@@ -197,5 +211,6 @@ class Game:
                 m = self._human_move()
             else:
                 m = self._engine_move()
+            self.moves.append(engine.lan(self.pos, m))
             self.pos = engine.make(self.pos, m)
-            self._publish(last=m)
+            self.state["last"] = m  # shown by the next _publish (your move / thinking / game over)
