@@ -26,3 +26,6 @@ vivado/out/*.rpt
 
 # 24 MB font, copy NotoSerifCJKtc-Regular.otf here to rebuild the manual
 manual/fonts/
+
+# Vivado session logs written to the directory it was started from
+vivado*.log

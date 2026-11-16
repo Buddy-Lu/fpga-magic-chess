@@ -1,4 +1,4 @@
-# build.tcl - PYNQ-Z2 overlay: Zynq PS + magic_chess on AXI GP0.
+# build.tcl - PYNQ-Z2 overlay: Zynq PS + magic_chess on AXI GP0 + 720p HDMI output.
 #   vivado -mode batch -source vivado/build.tcl                 full build -> vivado/out/magic_chess.{bit,hwh}
 #   vivado -mode batch -source vivado/build.tcl -tclargs synth  stop after synthesis (quick check)
 #   vivado -mode batch -source vivado/build.tcl -tclargs bit 50    PL clock in MHz (default below)
@@ -14,6 +14,14 @@ set here [file dirname [file normalize [info script]]]
 set root [file dirname $here]
 
 create_project -force magic_chess $here/build -part xc7z020clg400-1
+# The PS must be configured like the board (50 MHz crystal, 1000 MHz I/O PLL): pynq programs only
+# the FCLK dividers from the .hwh, so with Vivado's generic PS the 50 MHz clock comes out as 31.25 MHz.
+# Board files: https://github.com/Xilinx/XilinxBoardStore or TUL's pynq-z2.zip, in <Vivado>/data/boards/board_files.
+set board [get_board_parts -quiet tul.com.tw:pynq-z2:part0:*]
+if {$board eq ""} { error "PYNQ-Z2 board files are not installed in Vivado" }
+set_property board_part [lindex $board end] [current_project]
+set_property ip_repo_paths $here/ip/digilent [current_project]  ;# rgb2dvi (MIT, from Digilent/vivado-library)
+update_ip_catalog
 add_files [concat [glob $root/rtl/*.sv] [glob $root/rtl/*.v]]
 add_files -fileset constrs_1 $here/pynq_z2.xdc
 update_compile_order -fileset sources_1
@@ -21,10 +29,13 @@ update_compile_order -fileset sources_1
 create_bd_design system
 create_bd_cell -type ip -vlnv xilinx.com:ip:processing_system7 ps7
 apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
-    -config {make_external "FIXED_IO, DDR"} [get_bd_cells ps7]
+    -config {make_external "FIXED_IO, DDR" apply_board_preset "1"} [get_bd_cells ps7]
 set_property -dict [list \
     CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $FCLK_MHZ \
     CONFIG.PCW_USE_M_AXI_GP0 1 \
+    CONFIG.PCW_USE_S_AXI_HP0 1 \
+    CONFIG.PCW_USE_FABRIC_INTERRUPT 1 \
+    CONFIG.PCW_IRQ_F2P_INTR 1 \
 ] [get_bd_cells ps7]
 
 create_bd_cell -type module -reference magic_chess chess
@@ -39,6 +50,72 @@ create_bd_port -dir O led_din
 connect_bd_net [get_bd_ports row_n]   [get_bd_pins chess/row_n]
 connect_bd_net [get_bd_ports col_n]   [get_bd_pins chess/col_n]
 connect_bd_net [get_bd_ports led_din] [get_bd_pins chess/led_din]
+
+# ---- HDMI output: frame buffer in PS memory -> AXI VDMA -> AXI4-Stream to video -> rgb2dvi ----
+# Fixed 1280x720 @ 60 Hz, so software only has to hand frames to the VDMA
+# (pynq: overlay.axi_vdma_0.writechannel, see sw/pynq/hdmi.py). Everything on the video side
+# runs on the 74.25 MHz pixel clock; only the VDMA's register port is on the PS clock.
+create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz pixclk
+set_property -dict [list CONFIG.PRIM_SOURCE Global_buffer CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 74.25 \
+    CONFIG.USE_RESET false] [get_bd_cells pixclk]
+connect_bd_net [get_bd_pins ps7/FCLK_CLK0] [get_bd_pins pixclk/clk_in1]
+create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset rst_pix
+connect_bd_net [get_bd_pins ps7/FCLK_RESET0_N] [get_bd_pins rst_pix/ext_reset_in]
+connect_bd_net [get_bd_pins pixclk/locked]     [get_bd_pins rst_pix/dcm_locked]
+
+create_bd_cell -type ip -vlnv xilinx.com:ip:axi_vdma axi_vdma_0
+set_property -dict [list CONFIG.c_include_s2mm 0 CONFIG.c_num_fstores 4 CONFIG.c_mm2s_genlock_mode 0 \
+    CONFIG.c_m_axis_mm2s_tdata_width 24 CONFIG.c_mm2s_linebuffer_depth 2048 \
+    CONFIG.c_mm2s_max_burst_length 32] [get_bd_cells axi_vdma_0]
+apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+    -config {Master /ps7/M_AXI_GP0 Clk_master Auto Clk_slave Auto Clk_xbar Auto} \
+    [get_bd_intf_pins axi_vdma_0/S_AXI_LITE]
+# Frame data goes to the PS through HP0 (AXI3), so a SmartConnect converts from the VDMA's AXI4.
+create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect video_mem
+set_property CONFIG.NUM_SI 1 [get_bd_cells video_mem]
+connect_bd_intf_net [get_bd_intf_pins axi_vdma_0/M_AXI_MM2S] [get_bd_intf_pins video_mem/S00_AXI]
+connect_bd_intf_net [get_bd_intf_pins video_mem/M00_AXI]     [get_bd_intf_pins ps7/S_AXI_HP0]
+
+# Timing generator free-runs (the monitor gets a valid signal before any frame is written);
+# the stream-to-video bridge locks the VDMA's frames onto it.
+create_bd_cell -type ip -vlnv xilinx.com:ip:v_tc vtc
+set_property -dict [list CONFIG.HAS_AXI4_LITE false CONFIG.enable_detection false \
+    CONFIG.VIDEO_MODE 720p] [get_bd_cells vtc]
+create_bd_cell -type ip -vlnv xilinx.com:ip:v_axi4s_vid_out vid_out
+set_property -dict [list CONFIG.C_HAS_ASYNC_CLK 0 CONFIG.C_VTG_MASTER_SLAVE 1 \
+    CONFIG.C_ADDR_WIDTH 11] [get_bd_cells vid_out]
+connect_bd_intf_net [get_bd_intf_pins axi_vdma_0/M_AXIS_MM2S] [get_bd_intf_pins vid_out/video_in]
+connect_bd_intf_net [get_bd_intf_pins vtc/vtiming_out]        [get_bd_intf_pins vid_out/vtiming_in]
+
+# rgb2dvi makes its own 5x serial clock; 74.25 MHz needs the MMCM (x10 = 742.5 MHz is below a PLL's range).
+create_bd_cell -type ip -vlnv digilentinc.com:ip:rgb2dvi rgb2dvi
+set_property -dict [list CONFIG.kClkRange 2 CONFIG.kClkPrimitive MMCM CONFIG.kRstActiveHigh true] [get_bd_cells rgb2dvi]
+connect_bd_intf_net [get_bd_intf_pins vid_out/vid_io_out] [get_bd_intf_pins rgb2dvi/RGB]
+create_bd_intf_port -mode Master -vlnv digilentinc.com:interface:tmds_rtl:1.0 hdmi_tx
+connect_bd_intf_net [get_bd_intf_pins rgb2dvi/TMDS] [get_bd_intf_ports hdmi_tx]
+# Held high, as in the PYNQ base overlay.
+create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant one
+create_bd_port -dir O -from 0 -to 0 hdmi_tx_hpd
+connect_bd_net [get_bd_pins one/dout] [get_bd_ports hdmi_tx_hpd]
+
+connect_bd_net [get_bd_pins pixclk/clk_out1] [get_bd_pins rst_pix/slowest_sync_clk] \
+    [get_bd_pins axi_vdma_0/m_axi_mm2s_aclk] [get_bd_pins axi_vdma_0/m_axis_mm2s_aclk] \
+    [get_bd_pins video_mem/aclk] [get_bd_pins ps7/S_AXI_HP0_ACLK] \
+    [get_bd_pins vtc/clk] [get_bd_pins vid_out/aclk] [get_bd_pins rgb2dvi/PixelClk]
+connect_bd_net [get_bd_pins rst_pix/interconnect_aresetn] [get_bd_pins video_mem/aresetn]
+connect_bd_net [get_bd_pins rst_pix/peripheral_aresetn]   [get_bd_pins vtc/resetn] [get_bd_pins vid_out/aresetn]
+connect_bd_net [get_bd_pins rst_pix/peripheral_reset]     [get_bd_pins rgb2dvi/aRst]
+
+# pynq's VDMA driver wants the frame interrupt reachable from the PS, through an AXI interrupt controller.
+create_bd_cell -type ip -vlnv xilinx.com:ip:axi_intc intc
+apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+    -config {Master /ps7/M_AXI_GP0 Clk_master Auto Clk_slave Auto Clk_xbar Auto} \
+    [get_bd_intf_pins intc/s_axi]
+create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat irqs
+set_property CONFIG.NUM_PORTS 1 [get_bd_cells irqs]
+connect_bd_net [get_bd_pins axi_vdma_0/mm2s_introut] [get_bd_pins irqs/In0]
+connect_bd_net [get_bd_pins irqs/dout] [get_bd_pins intc/intr]
+connect_bd_net [get_bd_pins intc/irq]  [get_bd_pins ps7/IRQ_F2P]
 
 assign_bd_address
 validate_bd_design
