@@ -32,6 +32,16 @@ _lib.in_check.argtypes = [_P]
 _lib.eval.argtypes = [_P]
 _lib.perft.argtypes = [_P, C.c_int]
 _lib.search.argtypes = [_P, C.c_int, C.c_int, C.c_int, C.POINTER(C.c_uint16), C.POINTER(C.c_uint64)]
+_lib.hash_of.argtypes = [_P]
+_lib.hash_of.restype = C.c_uint64
+
+
+class Cfg(C.Structure):
+    """Search switches of engine.c (qs, tt, killer, nmp, lmr, eval2); the PL has all of them on."""
+    _fields_ = [(n, C.c_int) for n in ("qs", "tt", "killer", "nmp", "lmr", "eval2")]
+
+
+cfg = Cfg.in_dll(_lib, "cfg")
 
 
 def fen(s=START_FEN):
@@ -65,10 +75,19 @@ def perft(p, depth):
 
 
 def search(p, depth, alpha=-INF, beta=INF):
-    """Software alpha-beta. Returns (score, best move, nodes)."""
+    """Software search, same as the PL (the TT is kept between calls). Returns (score, best move, nodes)."""
     best, nodes = C.c_uint16(), C.c_uint64()
     s = _lib.search(p, depth, alpha, beta, best, nodes)
     return s, best.value, nodes.value
+
+
+def hash_of(p):
+    """Zobrist hash, written to the PL with the position."""
+    return _lib.hash_of(p)
+
+
+def tt_clear():
+    _lib.tt_clear()
 
 
 def uci(m):

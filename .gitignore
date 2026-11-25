@@ -26,3 +26,5 @@ vivado/out/*.rpt
 
 # 24 MB font, copy NotoSerifCJKtc-Regular.otf here to rebuild the manual
 manual/fonts/
+sw/c/match
+sw/c/uci

@@ -76,6 +76,21 @@ module tb_axi;
     end
     wr(9'h00C, 32'h01E);                        // white to move, all castling rights
     expect_reg("BB readback (black king hi)", 9'h09C, 32'h10000000);
+    wr(9'h0A0, 32'h1f755829);                   // hash_of(start position)
+    wr(9'h0A4, 32'he65aebae);
+    expect_reg("HASH readback hi", 9'h0A4, 32'he65aebae);
+
+    wr(9'h004, 32'h08);                         // clear the TT: busy for 32K clocks
+    rd(9'h008, d);
+    if (!d[0]) fails++;
+    $display("%s TT clear busy", d[0] ? "PASS" : "FAIL");
+    do rd(9'h008, d); while (d[0]);
+
+    wr(9'h004, 32'hC1);                         // alpha-beta, depth 12: long enough to abort
+    repeat (3000) @(negedge clk);
+    expect_reg("busy before abort", 9'h008, 32'h1);
+    wr(9'h004, 32'h04);                         // abort
+    expect_reg("aborted + done", 9'h008, 32'h6);
 
     wr(9'h004, 32'h33);                         // perft, depth 3, start
     do rd(9'h008, d); while (!d[1]);

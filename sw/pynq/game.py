@@ -28,38 +28,42 @@ def _shift(x, d):
     return x
 
 
-def root_search(hw, pos, depth, moves):
+def root_search(hw, pos, depth, moves, deadline=None):
     """PS handles the root, the PL searches each subtree (depth - 1 plies).
 
-    Returns (score, best, nodes, pl_seconds, {move: score}); equals engine.search(pos, depth).
+    Returns (score, best, nodes, pl_seconds, {move: score}), or None if the deadline aborted it.
+    With the TT, null move and LMR off this gives the same score as engine.search(pos, depth).
     """
     alpha, best, nodes, secs, scores = -INF, 0, 0, 0.0, {}
     for m in moves:
         child = engine.make(pos, m)
         nodes += 1
-        if depth == 1:
-            s = -engine.evaluate(child)
-        else:
-            r = hw.search(child, depth - 1, -INF, _shift(-alpha, -1))
-            s = -_shift(r["score"], 1)
-            nodes += r["nodes"]
-            secs += r["seconds"]
+        r = hw.search(child, depth - 1, -INF, _shift(-alpha, -1), deadline=deadline)  # depth 0 = quiescence
+        if r["aborted"]:
+            return None
+        s = -_shift(r["score"], 1)
+        nodes += r["nodes"]
+        secs += r["seconds"]
         scores[m] = s
         if s > alpha:
             alpha, best = s, m
     return alpha, best, nodes, secs, scores
 
 
-def think(hw, pos, max_depth=6, budget_s=5.0):
-    """Iterative deepening at the root; the previous iteration orders the root moves."""
-    moves, t0, info = engine.legal_moves(pos), time.monotonic(), None
-    for depth in range(1, min(max_depth, 9) + 1):
-        score, best, nodes, secs, scores = root_search(hw, pos, depth, moves)
+def think(hw, pos, max_depth=16, budget_s=5.0):
+    """Iterative deepening at the root; the previous iteration orders the root moves.
+
+    The PL search is aborted at the deadline and the last finished iteration is played.
+    """
+    moves, deadline, info = engine.legal_moves(pos), time.monotonic() + budget_s, None
+    for depth in range(1, min(max_depth, 16) + 1):  # PL subtrees are 1..15 plies
+        r = root_search(hw, pos, depth, moves, deadline if info else None)
+        if r is None:
+            break
+        score, best, nodes, secs, scores = r
         info = dict(depth=depth, score=score, best=best, nodes=nodes, pl_seconds=secs)
         moves.sort(key=lambda m: -scores[m])
-        # ponytail: the PL search cannot be aborted, so stop early instead. Each extra
-        # ply costs roughly 6x; add an abort bit to chess_axi if finer time control is needed.
-        if abs(score) > MATE - 100 or time.monotonic() - t0 > budget_s / 6:
+        if abs(score) > MATE - 100 or time.monotonic() > deadline:
             break
     return info
 
@@ -93,7 +97,7 @@ def pick(moves, touched, base):
 
 
 class Game:
-    def __init__(self, hw, human_white=True, max_depth=6, budget_s=5.0, show=None, compare_sw=True):
+    def __init__(self, hw, human_white=True, max_depth=16, budget_s=5.0, show=None, compare_sw=True):
         self.hw, self.human_white = hw, human_white
         self.max_depth, self.budget_s = max_depth, budget_s
         self.show = show or (lambda state: None)
@@ -182,6 +186,7 @@ class Game:
 
     def play(self):
         """Runs one game. Returns '1-0', '0-1' or '1/2-1/2'."""
+        self.hw.clear_tt()
         self._publish(status="set up the pieces")
         self._wait_board(self.pos.occ(), [0] * 64)
         while True:

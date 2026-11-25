@@ -31,16 +31,20 @@ baseline has not been measured, so there is no speed-up figure yet.
 ## Layout
 
 ```
-rtl/      chess_pkg.sv   bitboard rules as combinational functions (attacks, targets, make)
-          eval.sv        material + piece-square tables, 2-stage adder tree
-          search.sv      perft / alpha-beta state machine with its own stack
+rtl/      chess_pkg.sv   bitboard rules as combinational functions (attacks, targets, make, hash)
+          eval.sv        material, piece-square tables, pawn structure, rooks, king by phase; 2 stages
+          search.sv      perft / alpha-beta + quiescence state machine: TT in BRAM, killers,
+                         null move, LMR, 32-frame stack in LUT RAM
           reed_scan.sv   8x8 matrix scanner with debounce
           ws2812.sv      LED strip driver
           chess_axi.sv   AXI4-Lite wrapper (register map at the top of the file)
           magic_chess.v  Verilog top for the block design
           pst_pkg.sv     generated from the C tables
+          zob_pkg.sv     Zobrist keys, generated from the C engine
 tb/       testbenches, run.ps1, vectors.svh (generated from the C engine)
 sw/c/     engine.c (baseline + golden model + rules library), test.c
+          match.c, match.sh  configuration A vs B games for the Elo of each feature
+          uci.c          UCI front end (games against Stockfish with fastchess)
 sw/pynq/  engine.py (ctypes), chess_hw.py, game.py, hdmi.py, bringup.py, test_game.py
 vivado/   build.tcl, pynq_z2.xdc, out/ (bitstream + hwh; reports are written here by the build)
 manual/   hardware build manual (manual.pdf, LaTeX source)
@@ -83,10 +87,13 @@ Wiring that turns out mirrored is fixed with the switches at the top of
   occupied. A piece that is merely lifted looks the same as that piece capturing
   something, so a capture is accepted only after the target square has been seen empty.
 - Promotion is always to a queen on the physical board.
-- The search is plain fixed-depth alpha-beta: no quiescence, move ordering or
-  transposition table, so it has a horizon effect. Depth is limited to 8 plies in the PL.
+- The PL search: fail-hard alpha-beta with quiescence (captures; all evasions in check),
+  TT move / MVV-LVA captures / killer / quiet move order, 32K-entry TT, null move (R = 2)
+  and LMR. Subtrees are 0..15 plies; the PS root adds one, and `think()` aborts the PL at
+  the time budget. There is no repetition detection inside the search.
+- The TT keeps its contents between moves; `Game.play()` clears it at the start (CTRL bit 3).
 - Only checkmate and stalemate end a game; there is no threefold or 50-move rule.
-- The search stack is in registers, not block RAM.
+- The search stack (32 frames) is LUT RAM; the TT uses block RAM.
 - 3.3 V data into a 5 V WS2812B strip is marginal; the manual lists a level shifter as the fix.
 - The LED strip is assumed to be 30 LED/m so one LED sits under each 33.3 mm square.
   For a 60 LED/m strip build with `LEDS_PER_SQ` = 2.

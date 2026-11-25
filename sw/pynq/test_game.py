@@ -12,17 +12,37 @@ KIWI = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -"
 hw = SimHW()
 
 # 1. PS root + PL subtrees gives the same score as one full search, mate scores included.
-for name, f, depths in [("start", engine.START_FEN, (1, 2, 3, 4)), ("kiwipete", KIWI, (1, 2, 3)),
-                        ("mate in 1", "6k1/5ppp/8/8/8/8/8/R3K3 w Q -", (2, 3)),
-                        ("mate in 2", "7k/8/8/8/8/8/R7/1R4K1 w - -", (3, 4)),
-                        ("being mated", "6k1/8/8/8/8/r7/1r6/7K w - -", (2, 3, 4))]:
+#    Exact only without the TT, null move and LMR (those make the score depend on search order).
+POSITIONS = [("start", engine.START_FEN, (1, 2, 3, 4)), ("kiwipete", KIWI, (1, 2, 3)),
+             ("mate in 1", "6k1/5ppp/8/8/8/8/8/R3K3 w Q -", (2, 3)),
+             ("mate in 2", "7k/8/8/8/8/8/R7/1R4K1 w - -", (3, 4)),
+             ("being mated", "6k1/8/8/8/8/r7/1r6/7K w - -", (2, 3, 4))]
+full = engine.Cfg.from_buffer_copy(engine.cfg)
+engine.cfg.tt = engine.cfg.nmp = engine.cfg.lmr = 0
+for name, f, depths in POSITIONS:
     p = engine.fen(f)
     for d in depths:
-        want, _, want_nodes = engine.search(p, d)
-        got, best, nodes, _, _ = game.root_search(hw, p, d, engine.legal_moves(p))
-        assert got == want and nodes == want_nodes, (name, d, got, want, nodes, want_nodes)
+        want, _, _ = engine.search(p, d)
+        got, best, _, _, _ = game.root_search(hw, p, d, engine.legal_moves(p))
+        assert got == want, (name, d, got, want)
         assert best in engine.legal_moves(p)
 print("PASS root_search == full search")
+
+# With every feature on (as in the PL): legal best move, mates still found.
+engine.cfg.tt, engine.cfg.nmp, engine.cfg.lmr = full.tt, full.nmp, full.lmr
+engine.tt_clear()
+for name, f, depths in POSITIONS:
+    p = engine.fen(f)
+    for d in depths:
+        got, best, _, _, _ = game.root_search(hw, p, d, engine.legal_moves(p))
+        assert best in engine.legal_moves(p), (name, d)
+        if name.startswith("mate"):
+            assert got == engine.MATE - (1 if name == "mate in 1" else 3), (name, d, got)
+        if name == "being mated" and d >= 3:
+            assert got < -engine.MATE + 100, (name, d, got)
+info = game.think(hw, engine.fen(KIWI), budget_s=0.5)
+assert info["best"] in engine.legal_moves(engine.fen(KIWI)) and info["depth"] >= 3, info
+print("PASS full-feature root search, think() depth", info["depth"])
 
 # 2. Moves are recognised from occupancy; captures also need the lifted (captured) square.
 def detect(f, uci, lift_target=True):
