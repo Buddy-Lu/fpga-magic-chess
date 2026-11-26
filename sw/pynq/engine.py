@@ -90,6 +90,22 @@ def tt_clear():
     _lib.tt_clear()
 
 
+def _sq(s):
+    return "abcdefgh"[s & 7] + str((s >> 3) + 1)
+
+
 def uci(m):
-    sq = lambda s: "abcdefgh"[s & 7] + str((s >> 3) + 1)
-    return sq(m & 63) + sq(m >> 6 & 63) + " nbrq"[m >> 12].strip()
+    return _sq(m & 63) + _sq(m >> 6 & 63) + " nbrq"[m >> 12].strip()
+
+
+def lan(p, m):
+    """Long algebraic notation of the legal move m in p: Ng1-f3, e4xd5, e7-e8=Q, O-O, + and #."""
+    a, b, pr = m & 63, m >> 6 & 63, m >> 12
+    pc = next(i for i in range(6) if p.bb[p.side * 6 + i] >> a & 1)
+    if pc == 5 and abs(b - a) == 2:
+        s = "O-O" if b > a else "O-O-O"
+    else:  # a pawn that changes file captures (covers en passant, where the target square is empty)
+        take = p.occ() >> b & 1 or (pc == 0 and (a ^ b) & 7)
+        s = " NBRQK"[pc].strip() + _sq(a) + ("x" if take else "-") + _sq(b) + ("=" + " NBRQ"[pr] if pr else "")
+    after = make(p, m)
+    return s + (("+" if legal_moves(after) else "#") if in_check(after) else "")

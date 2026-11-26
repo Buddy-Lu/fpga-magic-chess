@@ -28,3 +28,6 @@ vivado/out/*.rpt
 manual/fonts/
 sw/c/match
 sw/c/uci
+
+# Vivado session logs written to the directory it was started from
+vivado*.log
