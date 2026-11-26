@@ -50,10 +50,36 @@ def _s16(x):
     return x - 0x10000 if x & 0x8000 else x
 
 
+def _quiesce_video(bitfile):
+    """Stop a VDMA that an earlier run left reading, before the PL is reloaded.
+
+    Read data the PS has already fetched for the PL stays in the PS's HP0 FIFO across a
+    reload. The next VDMA then takes it as the start of its frame, and every picture is
+    shifted by that many bytes (with the colours rotated) until the board is rebooted.
+    """
+    import os
+
+    from pynq import MMIO, PL
+
+    ip = PL.ip_dict.get("axi_vdma_0")
+    if ip and os.path.basename(PL.bitfile_name or "") == os.path.basename(bitfile):
+        vdma = MMIO(ip["phys_addr"], 0x100)
+        vdma.write(0x00, vdma.read(0x00) & ~1)  # run/stop = 0, then wait for "halted"
+        end = time.time() + 1
+        while not vdma.read(0x04) & 1 and time.time() < end:
+            pass
+        time.sleep(0.05)
+    stale = MMIO(0xF8008000, 0x100).read(0x0C)  # AFI0 read data FIFO level
+    if stale:
+        print("WARNING: %d stale words in the PS HP0 read FIFO: the HDMI picture will be shifted. "
+              "Reboot the board to clear them." % stale)
+
+
 class ChessHW:
     def __init__(self, bitfile="magic_chess.bit"):
         from pynq import MMIO, Clocks, Overlay
 
+        _quiesce_video(bitfile)
         self.ol = Overlay(bitfile)
         d = self.ol.ip_dict  # pynq 2.5 lists a module-reference block under its AXI interface name
         ip = d.get("chess") or d["chess/s_axi"]

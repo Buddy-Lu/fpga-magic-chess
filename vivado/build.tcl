@@ -52,20 +52,23 @@ connect_bd_net [get_bd_ports col_n]   [get_bd_pins chess/col_n]
 connect_bd_net [get_bd_ports led_din] [get_bd_pins chess/led_din]
 
 # ---- HDMI output: frame buffer in PS memory -> AXI VDMA -> AXI4-Stream to video -> rgb2dvi ----
-# Fixed 1280x720 @ 60 Hz, so software only has to hand frames to the VDMA
-# (pynq: overlay.axi_vdma_0.writechannel, see sw/pynq/hdmi.py). Everything on the video side
-# runs on the 74.25 MHz pixel clock; only the VDMA's register port is on the PS clock.
+# Fixed 1280x720 @ 60 Hz, so software only has to hand frames to the VDMA (see sw/pynq/hdmi.py).
+# Two video clocks, as in the PYNQ base overlay: pixels leave on 74.25 MHz, but the VDMA and its
+# memory port run faster (about 100 MHz) and feed the output through an asynchronous FIFO, so the
+# stream can catch up after a stalled memory read.
 create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz pixclk
 set_property -dict [list CONFIG.PRIM_SOURCE Global_buffer CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 74.25 \
-    CONFIG.USE_RESET false] [get_bd_cells pixclk]
+    CONFIG.CLKOUT2_USED true CONFIG.CLKOUT2_REQUESTED_OUT_FREQ 100 CONFIG.USE_RESET false] [get_bd_cells pixclk]
 connect_bd_net [get_bd_pins ps7/FCLK_CLK0] [get_bd_pins pixclk/clk_in1]
-create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset rst_pix
-connect_bd_net [get_bd_pins ps7/FCLK_RESET0_N] [get_bd_pins rst_pix/ext_reset_in]
-connect_bd_net [get_bd_pins pixclk/locked]     [get_bd_pins rst_pix/dcm_locked]
+foreach r {rst_pix rst_vid} {
+    create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset $r
+    connect_bd_net [get_bd_pins ps7/FCLK_RESET0_N] [get_bd_pins $r/ext_reset_in]
+    connect_bd_net [get_bd_pins pixclk/locked]     [get_bd_pins $r/dcm_locked]
+}
 
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_vdma axi_vdma_0
 set_property -dict [list CONFIG.c_include_s2mm 0 CONFIG.c_num_fstores 4 CONFIG.c_mm2s_genlock_mode 0 \
-    CONFIG.c_m_axis_mm2s_tdata_width 24 CONFIG.c_mm2s_linebuffer_depth 2048 \
+    CONFIG.c_m_axis_mm2s_tdata_width 24 CONFIG.c_mm2s_linebuffer_depth 4096 \
     CONFIG.c_mm2s_max_burst_length 32] [get_bd_cells axi_vdma_0]
 apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
     -config {Master /ps7/M_AXI_GP0 Clk_master Auto Clk_slave Auto Clk_xbar Auto} \
@@ -82,8 +85,8 @@ create_bd_cell -type ip -vlnv xilinx.com:ip:v_tc vtc
 set_property -dict [list CONFIG.HAS_AXI4_LITE false CONFIG.enable_detection false \
     CONFIG.VIDEO_MODE 720p] [get_bd_cells vtc]
 create_bd_cell -type ip -vlnv xilinx.com:ip:v_axi4s_vid_out vid_out
-set_property -dict [list CONFIG.C_HAS_ASYNC_CLK 0 CONFIG.C_VTG_MASTER_SLAVE 1 \
-    CONFIG.C_ADDR_WIDTH 11] [get_bd_cells vid_out]
+set_property -dict [list CONFIG.C_HAS_ASYNC_CLK 1 CONFIG.C_VTG_MASTER_SLAVE 1 \
+    CONFIG.C_ADDR_WIDTH 12] [get_bd_cells vid_out]
 connect_bd_intf_net [get_bd_intf_pins axi_vdma_0/M_AXIS_MM2S] [get_bd_intf_pins vid_out/video_in]
 connect_bd_intf_net [get_bd_intf_pins vtc/vtiming_out]        [get_bd_intf_pins vid_out/vtiming_in]
 
@@ -98,13 +101,31 @@ create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant one
 create_bd_port -dir O -from 0 -to 0 hdmi_tx_hpd
 connect_bd_net [get_bd_pins one/dout] [get_bd_ports hdmi_tx_hpd]
 
+# Pixel side.
 connect_bd_net [get_bd_pins pixclk/clk_out1] [get_bd_pins rst_pix/slowest_sync_clk] \
+    [get_bd_pins vtc/clk] [get_bd_pins vid_out/vid_io_out_clk] [get_bd_pins rgb2dvi/PixelClk]
+connect_bd_net [get_bd_pins rst_pix/peripheral_aresetn] [get_bd_pins vtc/resetn]
+connect_bd_net [get_bd_pins rst_pix/peripheral_reset]   [get_bd_pins vid_out/vid_io_out_reset] [get_bd_pins rgb2dvi/aRst]
+# Stream and memory side.
+connect_bd_net [get_bd_pins pixclk/clk_out2] [get_bd_pins rst_vid/slowest_sync_clk] \
     [get_bd_pins axi_vdma_0/m_axi_mm2s_aclk] [get_bd_pins axi_vdma_0/m_axis_mm2s_aclk] \
-    [get_bd_pins video_mem/aclk] [get_bd_pins ps7/S_AXI_HP0_ACLK] \
-    [get_bd_pins vtc/clk] [get_bd_pins vid_out/aclk] [get_bd_pins rgb2dvi/PixelClk]
-connect_bd_net [get_bd_pins rst_pix/interconnect_aresetn] [get_bd_pins video_mem/aresetn]
-connect_bd_net [get_bd_pins rst_pix/peripheral_aresetn]   [get_bd_pins vtc/resetn] [get_bd_pins vid_out/aresetn]
-connect_bd_net [get_bd_pins rst_pix/peripheral_reset]     [get_bd_pins rgb2dvi/aRst]
+    [get_bd_pins video_mem/aclk] [get_bd_pins ps7/S_AXI_HP0_ACLK] [get_bd_pins vid_out/aclk]
+connect_bd_net [get_bd_pins rst_vid/interconnect_aresetn] [get_bd_pins video_mem/aresetn]
+connect_bd_net [get_bd_pins rst_vid/peripheral_aresetn]   [get_bd_pins vid_out/aresetn]
+
+# Bridge status for software: bit 0 locked, bit 1 FIFO underflow, bit 2 FIFO overflow. The GPIO's
+# interrupt status register latches any change, so a lost lock is seen even when polled later.
+create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio video_status
+set_property -dict [list CONFIG.C_GPIO_WIDTH 3 CONFIG.C_ALL_INPUTS 1 CONFIG.C_INTERRUPT_PRESENT 1] [get_bd_cells video_status]
+apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+    -config {Master /ps7/M_AXI_GP0 Clk_master Auto Clk_slave Auto Clk_xbar Auto} \
+    [get_bd_intf_pins video_status/S_AXI]
+create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat status_bits
+set_property CONFIG.NUM_PORTS 3 [get_bd_cells status_bits]
+connect_bd_net [get_bd_pins vid_out/locked]    [get_bd_pins status_bits/In0]
+connect_bd_net [get_bd_pins vid_out/underflow] [get_bd_pins status_bits/In1]
+connect_bd_net [get_bd_pins vid_out/overflow]  [get_bd_pins status_bits/In2]
+connect_bd_net [get_bd_pins status_bits/dout]  [get_bd_pins video_status/gpio_io_i]
 
 # pynq's VDMA driver wants the frame interrupt reachable from the PS, through an AXI interrupt controller.
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_intc intc
