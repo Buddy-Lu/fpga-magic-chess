@@ -72,8 +72,8 @@ module search
   } state_t;
 
   state_t state;
-  frame_t cur, push;
-  frame_t stk [MAXP];
+  frame_t cur, push, stk_top;
+  logic   stk_we;
   logic [4:0] ply;
   logic       perft_q, nostore;
   pos_t       child;
@@ -100,6 +100,13 @@ module search
   wire [3:0]         tt_depth = tt_q[5:2];
   wire [1:0]         tt_flag  = tt_q[1:0];
   wire               tt_hit   = USE_TT && tt_flag != 0 && tt_check == cur.hash[63:32];
+
+  // ---- frame stack: one write port, asynchronous read, so it maps to LUT RAM ----
+  // Written from a struct array inside the state machine, synthesis built it from
+  // 41664 flip-flops and a 32:1 mux, which made place and route take most of the build.
+  (* ram_style = "distributed" *) logic [$bits(frame_t)-1:0] stk [MAXP];
+  always_ff @(posedge clk) if (stk_we) stk[ply] <= push;
+  assign stk_top = stk[ply - 5'd1];
 
   // ---- combinational helpers on the current frame ----
   logic       us, in_chk, illegal, qnode, cpromo, qpromo, sel_ok, is_cap, pieces;
@@ -175,6 +182,27 @@ module search
     store_s = (retval > MATE - 64) ? retval + 16'(ply) : (retval < -MATE + 64) ? retval - 16'(ply) : retval;
     tt_wd = {cur.hash[63:32], (cur.bm != 0) ? cur.bm : cur.ttm, store_s, cur.depth,
              (retval <= cur.alpha0) ? T_UPPER : (retval >= cur.beta) ? T_LOWER : T_EXACT};
+
+    // frame pushed when descending (null move, child, LMR re-search)
+    push   = cur;
+    stk_we = 1'b0;
+    case (state)
+      S_NULL: begin
+        push.innull = 1'b1;
+        stk_we      = 1'b1;
+      end
+      S_CHK: if (!illegal && !(perft_q && cur.depth == 4'd1)) begin
+        push.legal = 1'b1;
+        push.redu  = USE_LMR && !perft_q && cur.mvph == PH_QUIET && cur.depth >= 4'd3 && !in_chk && cur.quiets == 2'd3;
+        if (cur.mvph == PH_QUIET && cur.quiets != 2'd3) push.quiets = cur.quiets + 2'd1;
+        stk_we     = 1'b1;
+      end
+      S_UPD: if (!cur.innull && cur.redu && val > cur.alpha) begin
+        push.redu = 1'b0;
+        stk_we    = 1'b1;
+      end
+      default: ;
+    endcase
   end
 
   eval #(.USE_EVAL2(USE_EVAL2)) u_eval (.clk(clk), .pos(cur.pos), .score(ev_score));
@@ -256,9 +284,6 @@ module search
         end
 
         S_NULL: begin  // push the null move: side flips, no en passant, depth - 3, zero window at beta
-          push        = cur;
-          push.innull = 1'b1;
-          stk[ply]   <= push;
           cur.pos    <= nullpos;
           cur.hash   <= cur.hash ^ ZSIDE ^ (cur.pos.ep[6] ? ZE[cur.pos.ep[2:0]] : 64'd0);
           cur.depth  <= cur.depth - 4'd3;
@@ -360,12 +385,7 @@ module search
             if (perft_q && cur.depth == 4'd1) begin
               leaves <= leaves + 64'd1;
               state  <= S_GEN;
-            end else begin  // push and descend
-              push        = cur;
-              push.legal  = 1'b1;
-              push.redu   = USE_LMR && !perft_q && cur.mvph == PH_QUIET && cur.depth >= 4'd3 && !in_chk && cur.quiets == 2'd3;
-              if (cur.mvph == PH_QUIET && cur.quiets != 2'd3) push.quiets = cur.quiets + 2'd1;
-              stk[ply]   <= push;
+            end else begin  // push (frame in the always_comb above) and descend
               cur.pos    <= child;
               cur.hash   <= chash;
               cur.depth  <= qnode ? 4'd0 : cur.depth - (push.redu ? 4'd2 : 4'd1);
@@ -388,7 +408,7 @@ module search
             done  <= 1'b1;
             state <= S_IDLE;
           end else begin
-            cur   <= stk[ply - 5'd1];
+            cur   <= stk_top;
             ply   <= ply - 5'd1;
             val   <= -retval;
             state <= perft_q ? S_GEN : S_UPD;
@@ -406,9 +426,6 @@ module search
               state   <= S_RET;
             end
           end else if (cur.redu && val > cur.alpha) begin  // reduced move beat alpha: search it again at full depth
-            push       = cur;
-            push.redu  = 1'b0;
-            stk[ply]  <= push;
             cur.pos   <= mk;
             cur.hash  <= hk;
             cur.depth <= cur.depth - 4'd1;

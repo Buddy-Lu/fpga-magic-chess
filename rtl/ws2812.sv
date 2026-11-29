@@ -6,7 +6,7 @@
 module ws2812 #(
   parameter int CLK_HZ   = 100_000_000,
   parameter int N        = 64,
-  parameter int T0H_NS   = 400,
+  parameter int T0H_NS   = 300,  // 280 ns at 25 MHz: WS2812B V5 wants 220-380 ns, and the level shifter stretches the pulse
   parameter int T1H_NS   = 800,
   parameter int TBIT_NS  = 1250,
   parameter int RESET_US = 300

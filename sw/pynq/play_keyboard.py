@@ -7,26 +7,42 @@ Moves are typed as from-square to-square (e2e4, e1g1 to castle, e7e8n to underpr
 import sys
 
 import engine
+import game
 from chess_hw import ChessHW
 from game import Game
-from hdmi import HdmiOut
+
+
+def say(s):
+    """print, with characters the terminal cannot show (the ≈ of the level names) replaced."""
+    enc = sys.stdout.encoding or "ascii"
+    print(s.replace("≈", "~").encode(enc, "replace").decode(enc))
 
 
 class NoBoard(ChessHW):
-    """The real PL search, but the reed matrix and LEDs are not wired: the board is a variable."""
+    """The real PL search, but the reed matrix and LEDs are not used: the board is a variable.
+    With live = True it is the plain ChessHW again (a game on the physical board)."""
 
     board = 0
+    live = False
 
     def occupancy(self):
-        return self.board
+        return super().occupancy() if self.live else self.board
 
     def leds(self, colours):
-        pass
+        if self.live:
+            super().leds(colours)
 
 
 class Keyboard(Game):
     def _wait_board(self, want, colours):  # no pieces to set up
         self.hw.board = want
+
+    def _publish(self, **kw):
+        # "move the engine's piece" is for the physical board; here the move is made at once and slides in.
+        if kw.get("status", self.state["status"]).startswith("move the engine"):
+            self.state.update(pos=self.pos, **kw)
+            return
+        super()._publish(**kw)
 
     def idle(self):  # the engine's move is "carried out" at once
         if self.state["status"].startswith("move the engine"):
@@ -41,6 +57,8 @@ class Keyboard(Game):
                 s = "quit"
             if s == "quit":
                 raise SystemExit
+            if s == "resign":
+                raise game.Resign
             m = legal.get(s) or legal.get(s + "q")
             if m:
                 return m
@@ -49,16 +67,19 @@ class Keyboard(Game):
     def _engine_move(self):
         m = super()._engine_move()
         s = self.state
-        print("FPGA plays %s   depth %d, eval %+.2f for white, PL %.1f M nodes/s, ARM %.2f M nodes/s" % (
-            engine.lan(self.pos, m), s["depth"], s["score"] / 100, s["hw_nps"] / 1e6, s["sw_nps"] / 1e6))
+        say("%s plays %s   depth %d, eval %+.2f for white, PL %.1f M nodes/s, ARM %.2f M nodes/s" % (
+            game.label(self.players[self.pos.side]), engine.san(self.pos, m), s["depth"], s["score"] / 100,
+            s["hw_nps"] / 1e6, s["sw_nps"] / 1e6))
         return m
 
 
 if __name__ == "__main__":
+    from hdmi import HdmiOut
+
     white = not (len(sys.argv) > 1 and sys.argv[1].startswith("b"))
     depth = int(sys.argv[2]) if len(sys.argv) > 2 else 6
     hw = NoBoard("/home/xilinx/magic_chess/magic_chess.bit" if len(sys.argv) < 4 else sys.argv[3])
-    print("You play %s. Type moves like e2e4; quit to stop." % ("white" if white else "black"))
+    print("You play %s. Type moves like e2e4; resign, or quit to stop." % ("white" if white else "black"))
     result = Keyboard(hw, human_white=white, max_depth=depth, show=HdmiOut(hw.ol)).play()
     print("Game over:", result)
     input("Enter to switch the screen off ")

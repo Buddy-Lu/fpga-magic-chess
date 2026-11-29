@@ -107,5 +107,33 @@ def lan(p, m):
     else:  # a pawn that changes file captures (covers en passant, where the target square is empty)
         take = p.occ() >> b & 1 or (pc == 0 and (a ^ b) & 7)
         s = " NBRQK"[pc].strip() + _sq(a) + ("x" if take else "-") + _sq(b) + ("=" + " NBRQ"[pr] if pr else "")
+    return s + _check_mark(p, m)
+
+
+def _check_mark(p, m):
     after = make(p, m)
-    return s + (("+" if legal_moves(after) else "#") if in_check(after) else "")
+    return ("+" if legal_moves(after) else "#") if in_check(after) else ""
+
+
+def san(p, m):
+    """Standard algebraic notation of the legal move m in p: Nf3, exd5, Nbd2, R1e2, e8=Q, O-O, + and #."""
+    a, b, pr = m & 63, m >> 6 & 63, m >> 12
+    pc = next(i for i in range(6) if p.bb[p.side * 6 + i] >> a & 1)
+    take = p.occ() >> b & 1 or (pc == 0 and (a ^ b) & 7)
+    if pc == 5 and abs(b - a) == 2:
+        s = "O-O" if b > a else "O-O-O"
+    elif pc == 0:
+        s = ("abcdefgh"[a & 7] + "x" if take else "") + _sq(b) + ("=" + " NBRQ"[pr] if pr else "")
+    else:  # another piece of the same kind that can also go to b: add the file, else the rank, else both
+        rivals = [o & 63 for o in legal_moves(p) if o >> 6 & 63 == b and o & 63 != a
+                  and p.bb[p.side * 6 + pc] >> (o & 63) & 1]
+        dis = ""
+        if rivals:
+            if all(r & 7 != a & 7 for r in rivals):
+                dis = "abcdefgh"[a & 7]
+            elif all(r >> 3 != a >> 3 for r in rivals):
+                dis = str((a >> 3) + 1)
+            else:
+                dis = _sq(a)
+        s = "NBRQK"[pc - 1] + dis + ("x" if take else "") + _sq(b)
+    return s + _check_mark(p, m)

@@ -7,13 +7,20 @@
 # FCLK_MHZ is the calibration knob for timing: if the timing summary shows negative
 # slack, lower it. The value is passed to the RTL so reed/LED timing stays correct.
 set mode     [expr {[llength $argv] > 0 ? [lindex $argv 0] : "bit"}]
-set FCLK_MHZ [expr {[llength $argv] > 1 ? [lindex $argv 1] : 50}]
+# ponytail: 25 MHz because the search's GEN path is ~28 ns (46 levels); pipeline it to get 50 back.
+set FCLK_MHZ [expr {[llength $argv] > 1 ? [lindex $argv 1] : 25}]
 set LEDS_PER_SQ [expr {[llength $argv] > 2 ? [lindex $argv 2] : 1}]
 
 set here [file dirname [file normalize [info script]]]
 set root [file dirname $here]
 
+set_param general.maxThreads 8  ;# Windows default is 2
+# PYNQ-Z2 board files from Xilinx/XilinxBoardStore (boards/TUL/pynq-z2), if not installed in Vivado.
+if {[file isdirectory $here/boards]} { set_param board.repoPaths [list $here/boards] }
 create_project -force magic_chess $here/build -part xc7z020clg400-1
+# Keep the synthesized block-design IPs (PS, VDMA, SmartConnect, ...) outside build/, which
+# create_project -force wipes, so later builds reuse them unless their configuration changes.
+config_ip_cache -use_cache_location $here/ipcache
 # The PS must be configured like the board (50 MHz crystal, 1000 MHz I/O PLL): pynq programs only
 # the FCLK dividers from the .hwh, so with Vivado's generic PS the 50 MHz clock comes out as 31.25 MHz.
 # Board files: https://github.com/Xilinx/XilinxBoardStore or TUL's pynq-z2.zip, in <Vivado>/data/boards/board_files.
@@ -32,6 +39,8 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
     -config {make_external "FIXED_IO, DDR" apply_board_preset "1"} [get_bd_cells ps7]
 set_property -dict [list \
     CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $FCLK_MHZ \
+    CONFIG.PCW_EN_CLK1_PORT 1 \
+    CONFIG.PCW_FPGA1_PERIPHERAL_FREQMHZ 50 \
     CONFIG.PCW_USE_M_AXI_GP0 1 \
     CONFIG.PCW_USE_S_AXI_HP0 1 \
     CONFIG.PCW_USE_FABRIC_INTERRUPT 1 \
@@ -59,7 +68,8 @@ connect_bd_net [get_bd_ports led_din] [get_bd_pins chess/led_din]
 create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz pixclk
 set_property -dict [list CONFIG.PRIM_SOURCE Global_buffer CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 74.25 \
     CONFIG.CLKOUT2_USED true CONFIG.CLKOUT2_REQUESTED_OUT_FREQ 100 CONFIG.USE_RESET false] [get_bd_cells pixclk]
-connect_bd_net [get_bd_pins ps7/FCLK_CLK0] [get_bd_pins pixclk/clk_in1]
+# Fixed 50 MHz from FCLK1, so the video clocks do not depend on the PL clock chosen above.
+connect_bd_net [get_bd_pins ps7/FCLK_CLK1] [get_bd_pins pixclk/clk_in1]
 foreach r {rst_pix rst_vid} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset $r
     connect_bd_net [get_bd_pins ps7/FCLK_RESET0_N] [get_bd_pins $r/ext_reset_in]

@@ -4,6 +4,7 @@ site/
 
 # build products
 vivado/build/
+vivado/ipcache/
 vivado/log/
 tb/build/
 *.exe
@@ -31,3 +32,4 @@ sw/c/uci
 
 # Vivado session logs written to the directory it was started from
 vivado*.log
+vivado/boards/

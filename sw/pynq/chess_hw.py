@@ -18,7 +18,7 @@ REED_FLIP_COLS = False   # True if matrix column 0 ended up on file h
 LED_SERPENTINE = True    # strips zig-zag: rank 1 runs a->h, rank 2 runs h->a, ...
 LED_FLIP_ROWS = False    # True if the strip starts at rank 8
 LED_FLIP_COLS = False    # True if the strip starts at file h
-FCLK_MHZ = 50            # PL clock the bitstream was built for (second argument of vivado/build.tcl)
+FCLK_MHZ = 25            # PL clock the bitstream was built for (second argument of vivado/build.tcl)
 LED_MAX = 64            # brightness cap per channel (0..255): 64 LEDs at full white draw ~3.8 A
 
 
