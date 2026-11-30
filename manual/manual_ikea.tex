@@ -1,0 +1,1545 @@
+% FPGA Magic Chess - IKEA-style build manual: one action per step, pictures first,
+% one short Chinese line per picture. The older text manual is manual.tex.
+% Build: double-click build_ikea.cmd (XeLaTeX, two passes). Needs fonts/NotoSerifCJKtc-Regular.otf.
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=12mm]{geometry}
+\usepackage{fontspec,xeCJK}
+\usepackage{tikz,array,booktabs,colortbl,adjustbox}
+\usetikzlibrary{calc,arrows.meta,patterns.meta,decorations.pathmorphing}
+\setCJKmainfont{NotoSerifCJKtc-Regular.otf}[
+  Path=fonts/, BoldFont=NotoSerifCJKtc-Regular.otf, BoldFeatures={FakeBold=2}]
+\setCJKsansfont{NotoSerifCJKtc-Regular.otf}[Path=fonts/]
+\setCJKmonofont{NotoSerifCJKtc-Regular.otf}[Path=fonts/]
+\xeCJKsetup{CJKecglue={ }}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+% ---------------------------------------------------------------------------
+% ASSUMED DIMENSIONS (mm). Correct these when the parts arrive.
+\newcommand{\SQ}{33.3}        % square pitch = LED pitch of a 30 LED/m strip
+\newcommand{\BOARD}{266}      % 8 x SQ
+\newcommand{\PERFH}{150}      % each perfboard is cut to this height
+\newcommand{\ACRYLIC}{300}    % acrylic sheet edge
+\newcommand{\GRIDH}{12}       % divider height
+% ---------------------------------------------------------------------------
+
+\definecolor{ink}{HTML}{111111}
+\definecolor{legoY}{HTML}{FFD600}
+\definecolor{legoR}{HTML}{E53935}
+\definecolor{legoB}{HTML}{3D5AFE}
+\definecolor{legoP}{HTML}{FF5C8A}
+\definecolor{legoG}{HTML}{00C853}
+\definecolor{partbg}{HTML}{DCEBFF}
+\definecolor{pcb}{HTML}{2E9E5B}
+\definecolor{glass}{HTML}{9BE7FF}
+\definecolor{diode}{HTML}{FF7A1A}
+\definecolor{soft}{HTML}{777777}
+\definecolor{skin}{HTML}{FFD9B3}
+\definecolor{copper}{HTML}{D9903F}
+\definecolor{foam}{HTML}{F2F2F2}
+
+\tikzset{
+  every picture/.style={line cap=round,line join=round},
+  thick/.style={line width=1.1pt},
+  iso/.style={x={(0.92cm,-0.36cm)},y={(0.92cm,0.36cm)},z={(0cm,1cm)}},
+  call/.style={circle,fill=legoY,draw=ink,line width=0.9pt,inner sep=1.2pt,font=\bfseries,minimum size=7mm},
+  lead/.style={draw=ink,line width=1.4pt,-{Stealth[length=3.5mm]}},
+  move/.style={draw=ink,line width=1.6pt,-{Stealth[length=3.5mm]}},
+  wrow/.style={draw=legoB,line width=1.8pt},          % row wire (blue, insulated)
+  wcol/.style={draw=legoR,line width=1.8pt},          % column wire (red)
+  barerow/.style={draw=legoB,line width=0.8pt,double=black!45,double distance=1.4pt},  % blue wire with the insulation off
+  bare/.style={draw=black!45,line width=1.3pt},       % bare copper
+  dim/.style={draw=ink,line width=0.8pt,{Stealth[length=2.5mm]}-{Stealth[length=2.5mm]}},
+  cutline/.style={draw=legoR,line width=1.3pt,dash pattern=on 3pt off 2pt},
+  board/.style={fill=pcb!45,draw=ink,line width=1.1pt},
+  boardback/.style={fill=pcb!30,draw=ink,line width=1.1pt},
+  big/.style={font=\Huge\bfseries},
+}
+
+% ======================= page layout =======================
+\newcounter{stp}
+\newsavebox\pbx
+\newcommand{\stepnum}[1]{\begin{tikzpicture}[baseline=(n.north)]
+  \node[circle,fill=legoY,draw=ink,line width=1.6pt,minimum size=14mm,font=\huge\bfseries,inner sep=0pt] (n) {#1};\end{tikzpicture}}
+\newcommand{\partsbox}[1]{\sbox\pbx{#1}\begin{tikzpicture}[baseline=(b.north)]
+  \node[fill=partbg,draw=ink,line width=1.2pt,rounded corners=3mm,inner sep=2mm] (b) {\usebox\pbx};\end{tikzpicture}}
+% one part in the parts box: picture over count
+\newcommand{\pc}[2]{\begin{tabular}[b]{@{}c@{}}#1\\[0.5mm]{\Large\bfseries #2}\end{tabular}\hspace{2.5mm}}
+% which side of the perfboard faces up: [f] front (components, plain holes), [b] back (copper pads)
+\newsavebox\sbx
+\newcommand{\sidebadge}[1]{\ifx\relax#1\relax\else
+  \sbox\sbx{\if#1f\tikz[baseline=0.1cm]{\filldraw[board] (0,0) rectangle (1.3,0.85);
+      \foreach \x in {0.2,0.5,...,1.15}\foreach \y in {0.18,0.43,0.68}{\fill[ink!60] (\x,\y) circle (0.045);}}\enspace{\Huge\bfseries 正面}
+    \else\tikz[baseline=0.1cm]{\filldraw[boardback] (0,0) rectangle (1.3,0.85);
+      \foreach \x in {0.2,0.5,...,1.15}\foreach \y in {0.18,0.43,0.68}{\fill[copper] (\x,\y) circle (0.1); \fill[white] (\x,\y) circle (0.035);}}\enspace{\Huge\bfseries 背面}\fi}%
+  \hspace{5mm}\begin{tikzpicture}[baseline=(b.north)]
+    \node[draw=ink,line width=1.6pt,rounded corners=2mm,fill=white,inner sep=2.5mm,font=\huge\bfseries] (b) {\usebox\sbx};\end{tikzpicture}\fi}
+% \panel[f|b]{label}{parts}{picture}{one line}
+\newcommand{\panel}[5][]{\noindent\begin{minipage}[t][130mm][t]{\linewidth}
+  \refstepcounter{stp}\label{#2}\stepnum{\thestp}\sidebadge{#1}\hfill\ifx\relax#3\relax\else\partsbox{#3}\fi\par\vspace{1mm}
+  {\centering\adjustbox{min width=0.8\linewidth,max width=\linewidth,max totalheight=96mm}{#4}\par}\vfill
+  {\centering\LARGE #5\par}\end{minipage}\par\vspace{4mm}}
+% full-page panel
+\newcommand{\fullpanel}[5][]{\clearpage\noindent\begin{minipage}[t][266mm][t]{\linewidth}
+  \refstepcounter{stp}\label{#2}\stepnum{\thestp}\sidebadge{#1}\hfill\ifx\relax#3\relax\else\partsbox{#3}\fi\par\vspace{2mm}
+  {\centering\adjustbox{max width=\linewidth,max totalheight=228mm}{#4}\par}\vfill
+  {\centering\LARGE #5\par}\end{minipage}\clearpage}
+% un-numbered panel (front matter)
+\newcommand{\infopanel}[3]{\noindent\begin{minipage}[t][130mm][t]{\linewidth}
+  {\huge\bfseries #1}\par\vspace{2mm}
+  {\centering\adjustbox{max width=\linewidth,max totalheight=100mm}{#2}\par}\vfill
+  {\centering\LARGE #3\par}\end{minipage}\par\vspace{4mm}}
+
+% ======================= icons (1 unit = 1 cm) =======================
+% Tools: tip at #1, body along +x rotated by #2 degrees.
+\newcommand{\hand}[2]{\begin{scope}[shift={(#1)},rotate=#2]   % fingertip at #1; 0 = finger points down
+  \filldraw[fill=skin,draw=ink,line width=0.9pt,rounded corners=1mm]
+   (-0.17,0.2)--(-0.17,1.25)--(-0.48,1.02)--(-0.76,1.2)--(-0.34,1.9)--(-0.34,2.7)--(0.95,2.7)--(0.95,1.45)
+   --(0.17,1.32)--(0.17,0.2) arc[start angle=0,end angle=-180,radius=0.17]--cycle;
+  \draw[ink,line width=0.6pt] (0.17,1.7)--(0.95,1.7) (0.17,2.08)--(0.95,2.08);
+  \filldraw[fill=white,draw=ink,line width=0.9pt] (-0.42,2.7) rectangle (1.03,3.1);\end{scope}}
+\newcommand{\press}[1]{\draw[move] ($(#1)+(1.35,1.5)$)--++(0,-1.1);}
+\newcommand{\knife}[2]{\begin{scope}[shift={(#1)},rotate=#2]
+  \filldraw[fill=black!10,draw=ink,line width=0.8pt] (0,0)--(0.7,0.22)--(0.7,-0.1)--cycle;
+  \filldraw[fill=legoY,draw=ink,line width=0.8pt,rounded corners=0.8mm] (0.7,-0.2) rectangle (3.2,0.3);
+  \draw[ink] (1.0,-0.2)--(1.0,0.3);\end{scope}}
+\newcommand{\iron}[2]{\begin{scope}[shift={(#1)},rotate=#2]
+  \filldraw[fill=black!45,draw=ink,line width=0.8pt] (0,0)--(0.55,0.09)--(0.55,-0.09)--cycle;
+  \filldraw[fill=black!20,draw=ink,line width=0.8pt] (0.55,-0.11) rectangle (1.9,0.11);
+  \filldraw[fill=legoB,draw=ink,line width=0.8pt,rounded corners=1mm] (1.9,-0.26) rectangle (4.0,0.26);
+  \draw[ink,line width=1pt] (4.0,0) .. controls (4.6,0) and (4.6,-0.6) .. (5.0,-0.6);\end{scope}}
+\newcommand{\solder}[2]{\begin{scope}[shift={(#1)},rotate=#2]   % solder wire
+  \draw[black!50,line width=1.6pt] (0,0) .. controls (1.2,0) and (1.6,0.5) .. (2.6,0.5);
+  \filldraw[fill=black!30,draw=ink,line width=0.6pt] (2.6,0.5) circle (0.35);\end{scope}}
+\newcommand{\pliers}[3][legoR]{\begin{scope}[shift={(#2)},rotate=#3]
+  \filldraw[fill=black!35,draw=ink,line width=0.8pt] (0,0.02)--(1.1,0.17)--(1.1,0.0)--cycle;
+  \filldraw[fill=black!35,draw=ink,line width=0.8pt] (0,-0.02)--(1.1,-0.17)--(1.1,0.0)--cycle;
+  \filldraw[fill=#1,draw=ink,line width=0.8pt,rounded corners=1mm] (1.15,0.05)--(3.5,0.55)--(3.5,0.28)--(1.25,-0.04)--cycle;
+  \filldraw[fill=#1,draw=ink,line width=0.8pt,rounded corners=1mm] (1.15,-0.05)--(3.5,-0.55)--(3.5,-0.28)--(1.25,0.04)--cycle;
+  \fill[ink] (1.15,0) circle (0.09);\end{scope}}
+\newcommand{\scissors}[2]{\begin{scope}[shift={(#1)},rotate=#2]   % cut point between the open blades
+  \filldraw[fill=black!12,draw=ink,line width=0.8pt] (-0.25,0.3)--(1.3,0.06)--(1.3,-0.1)--cycle;
+  \filldraw[fill=black!12,draw=ink,line width=0.8pt] (-0.25,-0.3)--(1.3,-0.06)--(1.3,0.1)--cycle;
+  \draw[legoR,line width=2.2pt] (1.3,0.05)--(1.8,0.3) (1.3,-0.05)--(1.8,-0.3);
+  \draw[legoR,line width=2.2pt] (2.12,0.42) circle (0.33) (2.12,-0.42) circle (0.33);
+  \fill[ink] (1.3,0) circle (0.07);\end{scope}}
+\newcommand{\glue}[2]{\begin{scope}[shift={(#1)},rotate=#2]
+  \filldraw[fill=white,draw=ink,line width=0.8pt] (0,0.05)--(0.6,0.13)--(0.6,-0.13)--(0,-0.05)--cycle;
+  \fill[legoY] (0.6,-0.36) rectangle (2.6,0.36); \fill[white] (0.6,-0.36) rectangle (1.1,0.36);
+  \draw[ink,line width=0.8pt] (0.6,-0.36) rectangle (2.6,0.36);
+  \draw[ink,line width=1.4pt] (2.6,-0.42)--(2.6,0.42);\end{scope}}
+\newcommand{\gluedot}[1]{\filldraw[fill=legoY,draw=ink!70,line width=0.5pt] (#1) circle (0.13);}
+\newcommand{\pen}[2]{\begin{scope}[shift={(#1)},rotate=#2]
+  \filldraw[fill=ink,draw=ink] (0,0)--(0.35,0.1)--(0.35,-0.1)--cycle;
+  \filldraw[fill=legoB!55,draw=ink,line width=0.8pt] (0.35,-0.14) rectangle (3.0,0.14);
+  \fill[ink] (2.3,0.14) rectangle (2.45,0.32);\end{scope}}
+\newcommand{\ruler}[3]{\begin{scope}[shift={(#1)},rotate=#3]   % origin, length, rotation
+  \filldraw[fill=black!8,draw=ink,line width=0.8pt] (0,0) rectangle (#2,0.6);
+  \foreach \t in {0.5,1,...,#2}{\draw[ink,line width=0.5pt] (\t,0.6)--(\t,0.4);}\end{scope}}
+\newcommand{\meter}[2]{\begin{scope}[shift={(#1)}]   % red jack at (0.4,-0.95), black jack at (-0.4,-0.95)
+  \filldraw[fill=legoY,draw=ink,line width=0.9pt,rounded corners=2mm] (-0.8,-1.2) rectangle (0.8,1.2);
+  \filldraw[fill=glass!35,draw=ink,line width=0.7pt] (-0.62,0.35) rectangle (0.62,1.0);
+  \node[font=\bfseries] at (0,0.67) {#2};
+  \filldraw[fill=black!70,draw=ink] (0,-0.25) circle (0.32); \draw[white,line width=1pt] (0,-0.25)--(0.2,-0.05);
+  \filldraw[fill=legoR,draw=ink] (0.4,-0.95) circle (0.1); \filldraw[fill=ink,draw=ink] (-0.4,-0.95) circle (0.1);\end{scope}}
+\newcommand{\beep}[1]{\foreach \r in {0.25,0.5,0.75}{\draw[ink,line width=1.3pt]
+  ($(#1)+({\r*cos(-40)},{\r*sin(-40)})$) arc[start angle=-40,end angle=40,radius=\r];}}
+\newcommand{\OK}[1]{\begin{scope}[shift={(#1)}]\filldraw[fill=legoG,draw=ink,line width=1pt] (0,0) circle (0.45);
+  \draw[white,line width=2.4pt] (-0.22,0.0)--(-0.05,-0.18)--(0.24,0.2);\end{scope}}
+\newcommand{\NO}[1]{\begin{scope}[shift={(#1)}]\filldraw[fill=legoR,draw=ink,line width=1pt] (0,0) circle (0.45);
+  \draw[white,line width=2.4pt] (-0.18,-0.18)--(0.18,0.18) (-0.18,0.18)--(0.18,-0.18);\end{scope}}
+\newcommand{\flipicon}[1]{\begin{scope}[shift={(#1)}]   % front (green) turns over to back (copper pads)
+  \filldraw[fill=pcb!45,draw=ink,line width=0.8pt] (-1.6,-0.5) rectangle (-0.4,0.5);
+  \filldraw[fill=pcb!30,draw=ink,line width=0.8pt] (0.4,-0.5) rectangle (1.6,0.5);
+  \foreach \x in {0.65,1.0,1.35}\foreach \y in {-0.25,0.05,0.35}{\fill[copper] (\x,\y) circle (0.09);}
+  \draw[-{Stealth[length=3mm]},line width=1.6pt] (-1.0,0.7) .. controls (-0.6,1.5) and (0.6,1.5) .. (1.0,0.7);\end{scope}}
+\newcommand{\tapebar}[2]{\draw[legoY,opacity=0.55,line width=5mm] (#1)--(#2);}
+\newcommand{\sj}[1]{\filldraw[fill=black!25,draw=ink,line width=0.7pt] (#1) circle (0.17);
+  \fill[white] ($(#1)+(-0.05,0.05)$) circle (0.045);}
+\newcommand{\zoom}[3]{\draw[soft,line width=0.8pt,dashed] (#1) circle (0.35) -- (#2); \draw[ink,line width=1.2pt] (#2) circle (#3);}
+% perfboard close-ups: holes i=0..#1, j=0..#2 at pitch #3
+\newcommand{\fholes}[3]{\foreach \i in {0,...,#1}\foreach \j in {0,...,#2}{\fill[ink!55] (\i*#3,\j*#3) circle ({0.16*#3});}}
+\newcommand{\bpads}[3]{\foreach \i in {0,...,#1}\foreach \j in {0,...,#2}{\fill[copper] (\i*#3,\j*#3) circle ({0.37*#3});
+  \fill[white] (\i*#3,\j*#3) circle ({0.12*#3});}}
+
+% Parts
+\newcommand{\reed}[1][0]{\begin{scope}[rotate=#1]
+  \draw[line width=0.8pt,black!55] (-0.95,0)--(0.95,0);
+  \filldraw[fill=glass,draw=ink,line width=0.7pt,rounded corners=1.2mm] (-0.55,-0.13) rectangle (0.55,0.13);
+  \draw[black!55,line width=0.6pt] (-0.5,0.02)--(0.08,0.02) (-0.08,-0.02)--(0.5,-0.02);\end{scope}}
+\newcommand{\dio}{\draw[line width=0.8pt,black!55] (-0.5,0)--(0.5,0);
+  \filldraw[fill=diode,draw=ink,line width=0.7pt] (-0.22,-0.1) rectangle (0.22,0.1);
+  \fill[ink] (-0.2,-0.1) rectangle (-0.11,0.1);}   % black ring = cathode, on the LEFT
+\newcommand{\led}{\filldraw[fill=white,draw=ink,line width=0.7pt] (-0.22,-0.22) rectangle (0.22,0.22);
+  \filldraw[fill=legoY,draw=ink,line width=0.4pt] (0,0) circle (0.1);}
+\newcommand{\pawnshape}{\filldraw[fill=white,draw=ink,line width=1pt] (-0.75,0)--(0.75,0)--(0.6,0.25)--(0.3,0.4)--(0.25,1.3)--(0.45,1.45)--(0.4,1.8)
+  arc[start angle=-30,end angle=210,radius=0.46]--(-0.45,1.45)--(-0.25,1.3)--(-0.3,0.4)--(-0.6,0.25)--cycle;}
+\newcommand{\pawnm}[1]{\begin{scope}[shift={(#1)}]\pawnshape   % base centre at #1, magnet underneath
+  \filldraw[fill=black!45,draw=ink,line width=0.7pt] (-0.4,-0.22) rectangle (0.4,0);\end{scope}}
+\newcommand{\magnet}[1]{\begin{scope}[shift={(#1)}]\filldraw[fill=black!40,draw=ink,line width=0.7pt] (-0.4,0) rectangle (0.4,0.22);
+  \filldraw[fill=black!25,draw=ink,line width=0.7pt] (0,0.22) ellipse (0.4 and 0.12);\end{scope}}
+\newcommand{\slab}[5][]{\colorlet{slabc}{#5}%
+  \filldraw[fill=slabc!65!black,draw=ink,line width=0.8pt] (-#4,-#4,#2)--(#4,-#4,#2)--(#4,-#4,#3)--(-#4,-#4,#3)--cycle;
+  \filldraw[fill=slabc!82!black,draw=ink,line width=0.8pt] (#4,-#4,#2)--(#4,#4,#2)--(#4,#4,#3)--(#4,-#4,#3)--cycle;
+  \filldraw[fill=slabc,draw=ink,line width=0.8pt,#1] (-#4,-#4,#3)--(#4,-#4,#3)--(#4,#4,#3)--(-#4,#4,#3)--cycle;}
+\newcommand{\isogrid}[2]{\foreach \i in {-4,...,4}{\draw[ink,line width=0.4pt] ({\i*#2/4},-#2,#1)--({\i*#2/4},#2,#1);
+  \draw[ink,line width=0.4pt] (-#2,{\i*#2/4},#1)--(#2,{\i*#2/4},#1);}}
+% whole perfboard pair seen from the front, 1 unit = 25 mm: 12 x 11.2
+\newcommand{\pairfront}{\filldraw[board] (0,0) rectangle (12,6); \filldraw[board] (0,6) rectangle (12,12);
+  \fill[pattern={Dots[radius=0.5pt,distance=2mm]},pattern color=ink!35] (0,0) rectangle (12,12);
+  \draw[ink,line width=1.1pt] (0,0) rectangle (12,12) (0,6)--(12,6);}
+
+% ======================= one-square close-up =======================
+% Hole pitch \p cm, 13 x 13 holes (i,j = 0..12), square centre at (6,6).
+% FRONT (component side):  reed holes (4,3)+(12,3), glass from 5.1 to 10.9 on j=3;
+%   diode holes (8,1)+(12,1), black ring at the (8,1) end. LED strip band j=4.5..7.5.
+% BACK, flipped top-to-bottom (j' = 12-j): column wire (red, bare) on i=3,
+%   row wire (blue) on j'=12, reed legs (4,9)+(12,9), diode legs (8,11)+(12,11).
+%   Joint 1 = (3,9), joint 2 = (12,11), joint 3 = (8,12).
+\def\p{0.5}
+\newcommand{\sqfrontbase}{\filldraw[board] (-0.5*\p,-0.5*\p) rectangle (12.5*\p,12.5*\p); \fholes{12}{12}{\p}}
+\newcommand{\sqbackbase}{\filldraw[boardback] (-0.5*\p,-0.5*\p) rectangle (12.5*\p,12.5*\p); \bpads{12}{12}{\p}}
+\newcommand{\bandfront}{\fill[black!20,opacity=0.7] (-0.5*\p,4.5*\p) rectangle (12.5*\p,7.5*\p);}
+\newcommand{\centremark}{\draw[legoR,line width=0.9pt] (5.4*\p,6*\p)--(6.6*\p,6*\p) (6*\p,5.4*\p)--(6*\p,6.6*\p);}
+\newcommand{\reedfront}{\draw[black!55,line width=1.2pt] (4*\p,3*\p)--(12*\p,3*\p);
+  \filldraw[fill=glass,draw=ink,line width=0.8pt,rounded corners=1.5mm] (5.1*\p,2.6*\p) rectangle (10.9*\p,3.4*\p);
+  \draw[black!55,line width=0.8pt] (5.4*\p,3.05*\p)--(8.3*\p,3.05*\p) (7.7*\p,2.95*\p)--(10.6*\p,2.95*\p);
+  \fill[ink] (4*\p,3*\p) circle (0.2*\p) (12*\p,3*\p) circle (0.2*\p);}
+\newcommand{\diodefront}[1][0]{\draw[black!55,line width=1.2pt] (8*\p,1*\p)--(12*\p,1*\p);
+  \filldraw[fill=diode,draw=ink,line width=0.8pt] (9.2*\p,0.62*\p) rectangle (10.8*\p,1.38*\p);
+  \ifnum#1=0 \fill[ink] (9.3*\p,0.62*\p) rectangle (9.65*\p,1.38*\p); \else \fill[ink] (10.35*\p,0.62*\p) rectangle (10.7*\p,1.38*\p); \fi
+  \fill[ink] (8*\p,1*\p) circle (0.2*\p) (12*\p,1*\p) circle (0.2*\p);}
+\newcommand{\colwire}{\draw[bare] (3*\p,-0.5*\p)--(3*\p,12.5*\p);}
+\newcommand{\rowwire}{\draw[wrow,line width=2.6pt] (-0.5*\p,12*\p)--(7.6*\p,12*\p) (8.4*\p,12*\p)--(12.5*\p,12*\p);
+  \draw[bare] (7.6*\p,12*\p)--(8.4*\p,12*\p);}
+\newcommand{\legstub}[1]{\fill[black!55] (#1) circle (0.13);}
+
+\begin{document}
+
+% ============================== COVER ==============================
+\begin{center}
+\vspace*{8mm}
+{\fontsize{46}{52}\selectfont\bfseries FPGA 魔法西洋棋}\par\vspace{4mm}
+{\Huge 組裝手冊}\par\vspace{14mm}
+\adjustbox{max width=\linewidth}{\begin{tikzpicture}[iso,scale=1.3]
+  \slab{0}{0.35}{4.6}{legoY}
+  \slab{0.35}{0.75}{4.3}{black!75}
+  \slab[fill opacity=0.92]{0.75}{0.85}{4.45}{white}
+  \foreach \f in {0,...,7}\foreach \r in {0,...,7}{
+    \pgfmathparse{int(mod(\f+\r,2))}\ifnum\pgfmathresult=0
+      \fill[black!35] ({-4.3+\f*1.075},{-4.3+\r*1.075},0.85)--({-4.3+(\f+1)*1.075},{-4.3+\r*1.075},0.85)--({-4.3+(\f+1)*1.075},{-4.3+(\r+1)*1.075},0.85)--({-4.3+\f*1.075},{-4.3+(\r+1)*1.075},0.85)--cycle;\fi}
+  \fill[legoB] ({-4.3+4*1.075},{-4.3+6*1.075},0.85)--({-4.3+5*1.075},{-4.3+6*1.075},0.85)--({-4.3+5*1.075},{-4.3+7*1.075},0.85)--({-4.3+4*1.075},{-4.3+7*1.075},0.85)--cycle;
+  \fill[legoG] ({-4.3+4*1.075},{-4.3+4*1.075},0.85)--({-4.3+5*1.075},{-4.3+4*1.075},0.85)--({-4.3+5*1.075},{-4.3+5*1.075},0.85)--({-4.3+4*1.075},{-4.3+5*1.075},0.85)--cycle;
+  \isogrid{0.85}{4.3}
+\end{tikzpicture}}\par\vfill
+{\LARGE 第 7 組\quad PYNQ-Z2}\par\vspace{6mm}
+\end{center}
+
+% ============================== PARTS ==============================
+\clearpage
+{\huge\bfseries 零件}\par\vspace{4mm}
+\centering\adjustbox{max width=\linewidth,max totalheight=245mm}{\begin{tikzpicture}[every node/.style={font=\Large}]
+  \def\cell#1#2#3#4{\node[font=\huge\bfseries,anchor=west] at ($(#1,#2)+(1.6,0)$) {#3}; \node[anchor=west,soft] at ($(#1,#2)+(1.6,-0.75)$) {#4};}
+  % row 1
+  \begin{scope}[shift={(0,0)},scale=1.4]\reed\end{scope}        \cell{0}{0}{×70}{磁簧開關}
+  \begin{scope}[shift={(7,0)},scale=2]\dio\end{scope}           \cell{7}{0}{×70}{1N4148}
+  \magnet{14,-0.2} \magnet{14,0.15}                              \cell{14}{0}{×34}{磁鐵 10×3}
+  % row 2
+  \filldraw[board] (-1.2,-4.0) rectangle (1.2,-2.4); \fill[pattern={Dots[radius=0.5pt,distance=1.5mm]},pattern color=ink!40] (-1.2,-4.0) rectangle (1.2,-2.4);
+                                                                 \cell{0}{-3.2}{×2}{洞洞板 20×30}
+  \filldraw[fill=white,draw=ink,line width=0.8pt] (5.6,-3.45) rectangle (8.4,-2.95);
+  \foreach \x in {6.0,6.7,7.4,8.1}{\begin{scope}[shift={(\x,-3.2)},scale=0.8]\led\end{scope}}
+                                                                 \cell{7}{-3.2}{5 m}{WS2812B 30 燈/m}
+  \filldraw[fill=legoB!70!black,draw=ink,line width=0.8pt] (13.0,-3.8) rectangle (15.0,-2.6);
+  \foreach \x in {13.2,13.5,...,14.85}{\fill[legoY] (\x,-2.75) circle (0.06) (\x,-3.65) circle (0.06);}
+                                                                 \cell{14.4}{-3.2}{×1}{TXS0108E}
+  % row 3
+  \filldraw[fill=black!80,draw=ink,line width=0.8pt,rounded corners=1mm] (-1.0,-7.2) rectangle (0.6,-5.8);
+  \draw[ink,line width=1.2pt] (0.6,-6.5) .. controls (1.2,-6.5) and (0.8,-7.4) .. (1.4,-7.4); \fill[ink] (1.4,-7.5) rectangle (1.7,-7.3);
+                                                                 \cell{0.4}{-6.4}{×1}{變壓器 5V 4A}
+  \filldraw[fill=black!75,draw=ink,line width=0.8pt] (6.0,-7.0) rectangle (7.6,-6.0);
+  \filldraw[fill=legoR,draw=ink] (6.2,-6.0) rectangle (6.6,-5.7); \filldraw[fill=ink!60,draw=ink] (7.0,-6.0) rectangle (7.4,-5.7);
+  \node[white,font=\bfseries] at (6.4,-6.5) {+}; \node[white,font=\bfseries] at (7.2,-6.5) {−};
+                                                                 \cell{7.4}{-6.4}{×1}{DC 母座}
+  \begin{scope}[shift={(14,-7.2)},scale=0.6]\pawnshape\end{scope}
+  \begin{scope}[shift={(13.2,-7.2)},scale=0.5]\pawnshape\end{scope}
+                                                                 \cell{14.4}{-6.4}{×1}{磁性西洋棋}
+  % row 4
+  \filldraw[fill=white,fill opacity=0.8,draw=ink,line width=0.8pt] (-1.1,-10.4) rectangle (1.1,-8.8);
+  \draw[glass,line width=1pt] (-0.8,-9.2)--(-0.3,-8.9);       \cell{0}{-9.6}{×1}{乳白壓克力 300×300×3}
+  \draw[wcol,line width=2.2pt] (5.8,-9.2) .. controls (6.4,-8.6) and (7.2,-9.8) .. (8.2,-9.2);
+  \draw[wrow,line width=2.2pt] (5.8,-9.8) .. controls (6.4,-9.2) and (7.2,-10.4) .. (8.2,-9.8);
+                                                                 \cell{8}{-9.6}{×1+1}{單芯線 紅、藍}
+  % not on the purchase list
+  \draw[soft,line width=1pt,dashed] (-1.8,-11.6)--(19.5,-11.6);
+  \node[anchor=west,font=\huge\bfseries] at (-1.8,-12.5) {自備};
+  \filldraw[fill=legoP,draw=ink,line width=0.8pt] (-1.2,-15.2) rectangle (1.2,-13.6); \fill[black!80] (-0.25,-14.65) rectangle (0.25,-14.15);
+                                                                 \cell{0}{-14.4}{×1}{PYNQ-Z2}
+  \filldraw[fill=legoY!60!white,draw=ink,line width=0.8pt] (5.6,-15.3) rectangle (8.4,-13.5);
+                                                                 \cell{7.4}{-14.4}{×1}{底板 300×300}
+  \filldraw[fill=foam,draw=ink,line width=0.8pt] (13.0,-15.3) rectangle (15.2,-13.5);
+                                                                 \cell{14.6}{-14.4}{×1}{珍珠板 3 mm}
+  \draw[ink,line width=1.6pt] (-1.0,-17.6) .. controls (-0.2,-16.6) and (0.4,-18.2) .. (1.0,-17.2);
+  \fill[ink] (-1.2,-17.75) rectangle (-0.9,-17.45) (0.9,-17.35) rectangle (1.2,-17.05);
+                                                                 \cell{0.4}{-17.4}{×20}{杜邦線 公頭}
+  \filldraw[fill=black!70,draw=ink] (6.4,-17.4) circle (0.55); \fill[black!30] (6.4,-17.4) circle (0.22);
+                                                                 \cell{7.4}{-17.4}{×1}{焊錫}
+  \filldraw[fill=legoY,opacity=0.7,draw=ink] (14,-17.4) circle (0.6); \fill[white] (14,-17.4) circle (0.3);
+                                                                 \cell{14.8}{-17.4}{×1}{紙膠帶}
+  \filldraw[fill=black!80,draw=ink] (0,-20.4) circle (0.6); \fill[white] (0,-20.4) circle (0.3);
+                                                                 \cell{0.4}{-20.4}{×1}{電火布}
+\end{tikzpicture}}
+\raggedright
+
+% ============================== TOOLS + READ FIRST ==============================
+\clearpage
+\infopanel{工具}{\begin{tikzpicture}
+  \iron{0,4}{20}            \node[font=\Large] at (2,3.0) {烙鐵};
+  \solder{6,4.2}{0}         \node[font=\Large] at (7.4,3.0) {焊錫};
+  \pliers{11,4.3}{0}        \node[font=\Large] at (12.8,3.0) {尖嘴鉗};
+  \pliers[legoB]{0,0.6}{0}  \node[font=\Large] at (1.8,-0.6) {剝線鉗};
+  \scissors{5.6,0.6}{0}     \node[font=\Large] at (6.8,-0.6) {斜口鉗};
+  \knife{10.6,0.6}{0}       \node[font=\Large] at (12.2,-0.6) {美工刀};
+  \ruler{-0.2,-3.0}{4}{0}   \node[font=\Large] at (1.8,-3.8) {鋼尺};
+  \meter{6.6,-2.7}{8.88}    \node[font=\Large] at (6.6,-4.4) {三用電表};
+  \glue{10.6,-2.7}{0}       \node[font=\Large] at (12,-3.8) {熱熔膠};
+  \pen{15.4,4.0}{0}         \node[font=\Large] at (16.9,3.0) {筆};
+  \filldraw[fill=diode!50!white,draw=ink,line width=0.8pt] (15.4,0.2) rectangle (18.2,1.0);
+  \fill[pattern={Dots[radius=0.4pt,distance=1mm]},pattern color=ink!50] (15.4,0.2) rectangle (18.2,1.0);
+                            \node[font=\Large] at (16.8,-0.6) {砂紙};
+  \filldraw[fill=white,draw=ink,line width=0.8pt] (15.4,-3.3) rectangle (18.2,-2.3);
+  \foreach \y in {-3.1,-2.85,-2.6}{\draw[soft,line width=0.6pt] (15.6,\y)--(18.0,\y);}
+                            \node[font=\Large] at (16.8,-3.8) {毛巾};
+\end{tikzpicture}}{}
+\infopanel{開始之前}{\begin{tikzpicture}
+  % LED power: not from the PYNQ
+  \filldraw[fill=legoP,draw=ink,line width=1pt] (0,0) rectangle (2.6,1.6); \node[font=\bfseries] at (1.3,0.8) {PYNQ};
+  \filldraw[fill=white,draw=ink,line width=1pt] (4.2,0.3) rectangle (7.2,1.3); \foreach \x in {4.6,5.3,6.0,6.7}{\begin{scope}[shift={(\x,0.8)}]\led\end{scope}}
+  \draw[legoR,line width=2.4pt] (2.6,1.2)--(4.2,1.2); \node[font=\bfseries,legoR] at (3.4,1.55) {5V};
+  \NO{3.4,-0.6}
+  \begin{scope}[shift={(9.5,0)}]
+    \filldraw[fill=legoP,draw=ink,line width=1pt] (0,-1.4) rectangle (2.6,0.2); \node[font=\bfseries] at (1.3,-0.6) {PYNQ};
+    \filldraw[fill=black!80,draw=ink,line width=1pt] (0,1.2) rectangle (2.0,2.4); \node[white,font=\bfseries] at (1.0,1.8) {5V};
+    \filldraw[fill=white,draw=ink,line width=1pt] (4.2,0.3) rectangle (7.2,1.3); \foreach \x in {4.6,5.3,6.0,6.7}{\begin{scope}[shift={(\x,0.8)}]\led\end{scope}}
+    \draw[legoR,line width=2.4pt] (2.0,2.0)--(3.4,2.0)--(3.4,1.1)--(4.2,1.1);
+    \draw[legoG,line width=2.0pt] (2.6,-0.2)--(3.7,-0.2)--(3.7,0.6)--(4.2,0.6);
+    \draw[ink,line width=2.0pt] (2.6,-0.9)--(4.0,-0.9)--(4.0,0.4)--(4.2,0.4);
+    \OK{3.4,-1.9}
+  \end{scope}
+  % one square first, then 64
+  \begin{scope}[shift={(1.5,-6.4)}]
+    \filldraw[board] (0,0) rectangle (1.6,1.6); \begin{scope}[shift={(0.8,0.6)},scale=0.6]\reed\end{scope}
+    \node[call] at (0.8,2.3) {1};
+    \draw[move] (2.4,0.8)--(4.4,0.8);
+    \filldraw[board] (5.2,-1.0) rectangle (8.8,2.6);
+    \foreach \i in {1,...,7}{\draw[ink!60,line width=0.4pt] (5.2+\i*0.45,-1.0)--(5.2+\i*0.45,2.6) (5.2,-1.0+\i*0.45)--(8.8,-1.0+\i*0.45);}
+    \node[call] at (7.0,3.3) {64};
+    \OK{3.4,-0.4}
+  \end{scope}
+  \begin{scope}[shift={(11,-6.4)}]
+    \filldraw[board] (0,-1.0) rectangle (3.6,2.6);
+    \foreach \i in {1,...,7}{\draw[ink!60,line width=0.4pt] (\i*0.45,-1.0)--(\i*0.45,2.6) (0,-1.0+\i*0.45)--(3.6,-1.0+\i*0.45);}
+    \node[call] at (1.8,3.3) {64};
+    \NO{4.4,0.8}
+  \end{scope}
+\end{tikzpicture}}{燈條另外供電．先做好一格再做 64 格}
+
+% ============================== A. ONE-SQUARE TEST ==============================
+\clearpage
+\panel{s:magnet}{\pc{\tikz[scale=0.5]{\pawnshape}}{×32}\pc{\tikz{\magnet{0,0}}}{×32}}{\begin{tikzpicture}
+  \begin{scope}[shift={(2,4.6)},rotate=180]\pawnshape\end{scope}
+  \foreach \x in {1.65,2.0,2.35}{\gluedot{\x,4.72}}
+  \glue{2.4,4.95}{40}
+  \draw[move] (4.4,3.4)--(5.4,3.4);
+  \begin{scope}[shift={(7.4,4.6)},rotate=180]\pawnshape\end{scope}
+  \magnet{7.4,4.6}
+  \hand{7.4,4.95}{0} \press{7.4,4.95}
+  \draw[move] (9.8,3.4)--(10.8,3.4);
+  \pawnm{12.6,1.8}
+  \node[big] at (15.2,3.2) {×32};
+\end{tikzpicture}}{磁鐵黏在棋子底部}
+
+% scene for the one-square test: \testscene{pawn x}{reed centre x}{extra}
+\newcommand{\testscene}[3]{%   on the table, NOT on the perfboard
+  \fill[diode!20] (-0.6,-0.18) rectangle (8.4,0); \draw[ink,line width=1pt] (-0.6,0)--(8.4,0);
+  \foreach \x in {-0.5,7.7}{\foreach \k in {0,...,3}{\filldraw[fill=foam,draw=ink,line width=0.5pt] (\x,\k*0.575) rectangle (\x+0.6,\k*0.575+0.575);}}
+  \begin{scope}[shift={(#2,0.16)}]\reed\end{scope}
+  \filldraw[fill=white,fill opacity=0.75,draw=ink,line width=1pt] (-0.6,2.3) rectangle (8.4,2.55);
+  \foreach \x in {1.0,4.3}{\draw[soft,dashed,line width=0.8pt] (\x,0)--(\x,2.3);}
+  \draw[legoR,line width=0.9pt] (2.65,2.15)--(2.65,2.7);
+  \pawnm{#1,2.77}
+  \draw[dim] (-1.0,0)--(-1.0,2.3) node[midway,left,font=\Large\bfseries] {12};
+  \draw[dim] (-1.0,2.3)--(-1.0,2.55); \node[font=\Large\bfseries,anchor=east] at (-1.1,2.75) {3};
+  \meter{6.4,-1.9}{}
+  \draw[ink,line width=1.1pt] ($(#2,0.16)+(-0.95,0)$) .. controls ($(#2,-0.6)+(-0.95,0)$) and (6.0,-0.2) .. (6.0,-2.85);
+  \draw[legoR,line width=1.1pt] ($(#2,0.16)+(0.95,0)$) .. controls ($(#2,-0.4)+(0.95,0)$) and (6.8,-0.2) .. (6.8,-2.85);
+  #3}
+\panel{s:test}{\pc{\tikz{\reed}}{×1}\pc{\tikz[scale=0.35]{\pawnm{0,0}}}{×1}\pc{\tikz[scale=0.45]{\meter{0,0}{}}}{×1}}{\begin{tikzpicture}
+  \testscene{2.65}{3.2}{\beep{7.3,-1.4}\OK{0.6,5.4}}
+  \begin{scope}[shift={(10.6,0)}]\testscene{5.95}{3.2}{\NO{0.6,5.4}}\end{scope}
+\end{tikzpicture}}{棋子在格內要嗶，在隔壁格不嗶}
+
+\panel{s:dead}{}{\begin{tikzpicture}
+  \testscene{2.65}{2.65}{\NO{0.6,5.4}}
+  \begin{scope}[shift={(10.6,0)}]\testscene{2.65}{3.2}{\beep{7.3,-1.4}\OK{0.6,5.4}
+    \draw[dim] (2.65,-0.5)--(3.2,-0.5); \node[font=\large\bfseries] at (2.9,-0.95) {d};}\end{scope}
+  \filldraw[fill=white,draw=ink,line width=0.8pt] (19.6,2.0) rectangle (21.8,4.2); \node[font=\Large\bfseries] at (20.7,3.1) {d = ?};
+  \pen{21.2,2.6}{35}
+\end{tikzpicture}}{棋子先對準磁簧正上方，再慢慢移到會嗶，記下 d}
+
+% ============================== B. JOIN THE TWO PERFBOARDS ==============================
+\panel[f]{s:mark}{\pc{\tikz{\filldraw[board] (0,0) rectangle (1.2,0.8);}}{×2}}{\begin{tikzpicture}
+  \filldraw[board] (0,0) rectangle (12,8);
+  \fill[pattern={Dots[radius=0.5pt,distance=2mm]},pattern color=ink!35] (0,0) rectangle (12,8);
+  \fill[black!25,opacity=0.5] (0,6.0) rectangle (12,8);
+  \draw[cutline,line width=2pt] (-0.3,6.0)--(12.3,6.0);
+  \ruler{-0.1,0}{8}{90}
+  \pen{8.2,6.0}{35}
+  \draw[dim] (12.7,0)--(12.7,6.0) node[midway,right,font=\Large\bfseries] {150};
+  \draw[dim] (12.7,6.0)--(12.7,8) node[midway,right,font=\Large] {50};
+  \draw[dim] (0,-0.6)--(12,-0.6) node[midway,below,font=\Large] {300};
+  \zoom{5,6.0}{17.2,6.0}{1.6}
+  \begin{scope}
+    \clip (17.2,6.0) circle (1.6);
+    \fill[pcb!45] (15.4,4.2) rectangle (19,7.8);
+    \foreach \x in {15.6,16.4,...,19}\foreach \y in {4.4,5.2,6.0,6.8,7.6}{\fill[ink!60] (\x,\y) circle (0.12);}
+    \draw[legoR,line width=1.6pt] (15.4,6.0)--(19,6.0);
+  \end{scope}
+\end{tikzpicture}}{量 150 mm，沿一排孔畫線}
+
+\panel[f]{s:scorefront}{}{\begin{tikzpicture}
+  \filldraw[board] (0,0) rectangle (12,8);
+  \fill[pattern={Dots[radius=0.5pt,distance=2mm]},pattern color=ink!35] (0,0) rectangle (12,8);
+  \draw[cutline,line width=2pt] (-0.3,6.0)--(12.3,6.0);
+  \ruler{0.4,6.02}{11.2}{0}
+  \hand{2.0,6.65}{0}
+  \knife{7.0,6.0}{55}
+  \draw[dim,line width=1.6pt] (4.0,4.9)--(10.0,4.9);
+  \node[big] at (14.2,6.0) {×5};
+\end{tikzpicture}}{美工刀沿線劃 5 次}
+
+\panel[b]{s:scoreback}{}{\begin{tikzpicture}
+  \flipicon{-2.6,6.6}
+  \filldraw[boardback] (0,0) rectangle (12,8);
+  \foreach \x in {0.2,0.6,...,11.9}\foreach \y in {0.2,0.6,...,7.9}{\fill[copper] (\x,\y) circle (0.11);}
+  \draw[cutline,line width=2pt] (-0.3,2.0)--(12.3,2.0);
+  \ruler{0.4,2.02}{11.2}{0}
+  \hand{2.0,2.65}{0}
+  \knife{7.0,2.0}{55}
+  \draw[dim,line width=1.6pt] (4.0,1.3)--(10.0,1.3);
+  \node[big] at (14.2,2.0) {×5};
+\end{tikzpicture}}{翻面，同一條線再劃 5 次}
+
+\panel[f]{s:snap}{}{\begin{tikzpicture}
+  \fill[diode!25] (-1,-2.5) rectangle (8,2); \draw[ink,line width=1.2pt] (-1,2)--(8,2)--(8,-2.5);
+  \filldraw[board] (1.0,2) rectangle (8,2.3);
+  \begin{scope}[rotate around={-22:(8,2.3)}]\filldraw[board] (8,2) rectangle (11.4,2.3);\end{scope}
+  \draw[legoR,line width=1.4pt,decorate,decoration={zigzag,amplitude=0.6mm,segment length=1.6mm}] (8,2.0)--(8,2.7);
+  \hand{4.2,2.32}{0} \press{4.2,2.32}
+  \hand{10.4,1.82}{0}
+  \draw[move] (11.9,3.2)--(11.9,1.3);
+  \node[big] at (14.4,0.4) {×2};
+\end{tikzpicture}}{線對齊桌緣，往下壓斷}
+
+\panel[f]{s:sand}{\pc{\tikz{\filldraw[fill=diode!50!white,draw=ink] (0,0) rectangle (1.2,0.5);}}{×1}}{\begin{tikzpicture}
+  \filldraw[board] (0,0) -- (5,0) -- (5,2.6) decorate[decoration={random steps,segment length=1.5mm,amplitude=0.6mm}] {-- (0,2.6)} -- cycle;
+  \filldraw[fill=diode!50!white,draw=ink,line width=1pt] (1.4,2.5) rectangle (3.6,3.4);
+  \hand{2.5,3.42}{0}
+  \draw[dim,line width=1.6pt] (0.4,4.4)--(4.6,4.4);
+  \draw[move] (6.0,1.6)--(7.6,1.6);
+  \filldraw[board] (8.6,0) rectangle (13.6,2.6);
+  \OK{12.8,3.4}
+  \node[big] at (15.6,1.4) {×2};
+\end{tikzpicture}}{磨平切口}
+
+\panel[f]{s:align}{}{\begin{tikzpicture}
+  \begin{scope}[scale=0.62]
+    \pairfront
+    \node[circle,fill=white,draw=ink,font=\Huge\bfseries,minimum size=17mm] at (6,9.0) {5–8};
+    \node[circle,fill=white,draw=ink,font=\Huge\bfseries,minimum size=17mm] at (6,3.0) {1–4};
+    \ruler{-0.1,0}{12}{90}
+    \hand{-0.75,7.0}{-90}
+  \end{scope}
+  % close-ups of the seam
+  \begin{scope}[shift={(9.6,3.6)}]
+    \fill[pcb!45] (0,0) rectangle (4,3.2); \draw[ink,line width=1.4pt] (0,1.6)--(4,1.6); \draw[ink,line width=1.2pt] (0,0)--(0,3.2);
+    \foreach \x in {0.4,1.2,...,3.7}\foreach \y in {0.4,1.2,2.0,2.8}{\fill[ink!60] (\x,\y) circle (0.13);}
+    \foreach \x in {0.4,1.2,...,3.7}{\draw[legoG,line width=0.7pt,dashed] (\x,0)--(\x,3.2);}
+    \OK{4.6,2.6}
+  \end{scope}
+  \begin{scope}[shift={(9.6,-0.4)}]
+    \fill[pcb!45] (0,0) rectangle (4,1.6); \fill[pcb!45] (0.4,1.6) rectangle (4.4,3.2);
+    \draw[ink,line width=1.4pt] (0,1.6)--(4.4,1.6); \draw[ink,line width=1.2pt] (0,0)--(0,1.6) (0.4,1.6)--(0.4,3.2);
+    \foreach \x in {0.4,1.2,...,3.7}\foreach \y in {0.4,1.2}{\fill[ink!60] (\x,\y) circle (0.13);}
+    \foreach \x in {0.8,1.6,...,4.1}\foreach \y in {2.0,2.8}{\fill[ink!60] (\x,\y) circle (0.13);}
+    \NO{4.6,2.6}
+  \end{scope}
+  \zoom{0,3.72}{9.6,5.2}{0.01}
+\end{tikzpicture}}{兩片上下靠緊，左右切齊，孔對孔}
+
+\panel[f]{s:tape}{\pc{\tikz{\fill[legoY,opacity=0.7] (0,0) circle (0.4); \fill[white] (0,0) circle (0.2);}}{×1}}{\begin{tikzpicture}[scale=0.7]
+  \pairfront
+  \node[font=\Huge\bfseries] at (-0.9,7.0) {5}; \node[font=\Huge\bfseries] at (-0.9,5.0) {4};
+  \tapebar{-0.3,6.0}{12.3,6.0}
+  \hand{8.0,6.15}{0} \press{8.0,6.15}
+  \draw[move] (3.0,7.0)--(10.0,7.0);
+  \draw[dim] (0,-0.6)--(12,-0.6) node[midway,below,font=\Large] {300};
+\end{tikzpicture}}{正面：接縫貼一整條紙膠帶，不用撕}
+
+\panel[b]{s:splint}{\pc{\tikz{\filldraw[board] (0,0) rectangle (0.35,1.2);}}{×2}}{\begin{tikzpicture}
+  % cut two splints from the 60 mm offcut
+  \filldraw[board] (0,4.6) rectangle (6,5.6);
+  \draw[cutline] (0.3,4.2)--(0.3,5.8) (0.6,4.2)--(0.6,5.8) (5.4,4.2)--(5.4,5.8) (5.7,4.2)--(5.7,5.8);
+  \draw[move] (3,4.1)--(3,3.1);
+  \filldraw[board] (2.2,0.8) rectangle (2.5,2.8); \filldraw[board] (3.3,0.8) rectangle (3.6,2.8);
+  \draw[dim] (2.2,0.4)--(2.5,0.4) node[below,font=\large] {15};
+  \draw[dim] (1.8,0.8)--(1.8,2.8) node[midway,left,font=\large] {50};
+  % glue them on the back, in the side margins
+  \flipicon{9.6,7.2}
+  \begin{scope}[shift={(8,-0.4)},scale=0.55]
+    \filldraw[boardback] (0,0) rectangle (12,12);
+    \fill[pattern={Dots[radius=0.6pt,distance=2mm]},pattern color=copper] (0,0) rectangle (12,12);
+    \draw[ink,line width=1.1pt] (0,6)--(12,6);
+    \draw[soft,dashed,line width=1pt] (0.68,0.68) rectangle (11.32,11.32);
+    \filldraw[board] (0.1,5.0) rectangle (0.6,7.0); \filldraw[board] (11.4,5.0) rectangle (11.9,7.0);
+    \foreach \y in {5.2,5.6,6.0,6.4,6.8}{\gluedot{0.35,\y}\gluedot{11.65,\y}}
+    \draw[dim] (0,-0.7)--(0.68,-0.7); \node[font=\large,below] at (0.34,-0.9) {17};
+  \end{scope}
+  \glue{14.9,3.2}{30}
+  \OK{15.4,6.2}
+  \begin{scope}[shift={(17.2,1.2)},scale=0.3]
+    \filldraw[boardback] (0,0) rectangle (12,12); \draw[soft,dashed] (0.68,0.68) rectangle (11.32,11.32);
+    \filldraw[board] (5.0,5.0) rectangle (6.6,7.0);
+  \end{scope}
+  \NO{19.4,5.2}
+\end{tikzpicture}}{背面：兩條邊料用熱熔膠黏在左右邊緣}
+
+\panel[b]{s:bend}{}{\begin{tikzpicture}
+  \draw[fill=pcb!45,draw=ink,line width=1.1pt] (0,1.0) .. controls (2,1.5) and (5,1.5) .. (7,1.0) -- (7,1.3) .. controls (5,1.8) and (2,1.8) .. (0,1.3) -- cycle;
+  \draw[ink,line width=1.2pt] (3.5,1.38)--(3.5,1.68);
+  \hand{0.6,1.4}{0} \hand{6.2,1.4}{0}
+  \OK{3.5,3.6}
+  \begin{scope}[shift={(9.5,0)}]
+    \draw[fill=pcb!45,draw=ink,line width=1.1pt] (0,1.0) .. controls (1.5,1.4) and (3,1.5) .. (3.4,1.3) -- (3.4,1.6) .. controls (3,1.8) and (1.5,1.7) .. (0,1.3) -- cycle;
+    \draw[fill=pcb!45,draw=ink,line width=1.1pt] (3.7,1.3) .. controls (4.2,1.5) and (5.5,1.4) .. (7,1.0) -- (7,1.3) .. controls (5.5,1.7) and (4.2,1.8) .. (3.7,1.6) -- cycle;
+    \hand{0.6,1.4}{0} \hand{6.2,1.4}{0}
+    \NO{3.5,3.6}
+    \draw[move] (3.5,-0.2) .. controls (2,-1.2) and (-1,-1.2) .. (-2.5,-0.4);
+    \node[call] at (-1.2,-1.6) {\ref{s:splint}};
+  \end{scope}
+\end{tikzpicture}}{輕輕彎一下，接縫不能裂開}
+
+% ============================== C. GRID ==============================
+% grid on the 25 mm-unit board: a1 corner at (0.68,0.68), square 1.332
+\newcommand{\gridlines}{\foreach \k in {0,...,8}{\draw[ink,line width=0.9pt] ({0.68+\k*1.332},0.68)--({0.68+\k*1.332},11.336);
+  \draw[ink,line width=0.9pt] (0.68,{0.68+\k*1.332})--(11.336,{0.68+\k*1.332});}}
+\panel[f]{s:grid}{}{\begin{tikzpicture}[scale=0.72]
+  \pairfront \tapebar{-0.3,6}{12.3,6} \gridlines
+  \ruler{0.68,0.06}{10.66}{0}
+  \foreach \k in {0,...,8}{\draw[legoR,line width=1.6pt] ({0.68+\k*1.332},0.4)--({0.68+\k*1.332},0.95);}
+  \pen{4.676,0.68}{60}
+  \draw[dim] (0.68,12.3)--(2.012,12.3) node[midway,above,font=\Large\bfseries] {33.3};
+  \draw[dim] (0,12.3)--(0.68,12.3); \node[font=\large] at (0.2,12.8) {17};
+  \draw[dim] (12.4,0)--(12.4,0.68); \node[font=\large,anchor=west] at (12.5,0.34) {17};
+  \fill[legoR] (0.68,0.68) circle (0.16);
+  \OK{12.9,4.0}
+  \begin{scope}[shift={(13.6,7.6)}]
+    \fill[pcb!45] (0,0) rectangle (4.4,1.5);
+    \foreach \i in {0,...,12}{\fill[ink!60] (0.2+\i*0.33,0.55) circle (0.09);}
+    \foreach \i in {1,...,4}{\node[font=\large\bfseries] at (0.2+\i*0.33-0.33,1.15) {\i};}
+    \hand{1.19,0.6}{0}
+    \NO{5.0,0.8}
+  \end{scope}
+\end{tikzpicture}}{用尺量，每格 33.3 mm；不要數孔}
+
+\panel[f]{s:label}{}{\begin{tikzpicture}[scale=0.72]
+  \pairfront \tapebar{-0.3,6}{12.3,6} \gridlines
+  \fill[legoY] (0.68,0.68) rectangle (2.012,2.012); \draw[ink,line width=0.9pt] (0.68,0.68) rectangle (2.012,2.012);
+  \node[font=\Huge\bfseries] at (1.346,1.346) {a1};
+  \foreach \f/\n in {0/a,1/b,2/c,3/d,4/e,5/f,6/g,7/h}{\node[font=\Huge\bfseries] at ({1.346+\f*1.332},-0.7) {\n};}
+  \foreach \r in {1,...,8}{\node[font=\Huge\bfseries] at (-0.6,{1.346+(\r-1)*1.332}) {\r};}
+  \pen{9.4,-0.3}{30}
+\end{tikzpicture}}{標上 a–h、1–8，a1 在左下}
+
+% ============================== D. PARTS IN ONE SQUARE ==============================
+\panel[f]{s:bendreed}{\pc{\tikz{\reed}}{×64}}{\begin{tikzpicture}
+  % straight reed, 0.8 cm per hole
+  \draw[black!55,line width=1.6pt] (-2.6,4)--(7.2,4);
+  \filldraw[fill=glass,draw=ink,line width=1pt,rounded corners=2mm] (0,3.7) rectangle (4.64,4.3);
+  \pliers{-0.35,4.0}{90} \pliers{4.99,4.0}{90}
+  \draw[move] (-2.4,4.3) .. controls (-2.4,3.0) and (-1.2,2.6) .. (-1.0,2.9);
+  \draw[move] (7.0,4.3) .. controls (7.0,3.0) and (5.8,2.6) .. (5.6,2.9);
+  % bent reed over the holes
+  \draw[move] (2.3,2.4)--(2.3,1.6);
+  \draw[black!55,line width=1.6pt] (-0.88,-1.1)--(-0.88,0.5)--(5.52,0.5)--(5.52,-1.1);
+  \filldraw[fill=glass,draw=ink,line width=1pt,rounded corners=2mm] (0,0.2) rectangle (4.64,0.8);
+  \fill[pcb!45] (-1.6,-1.0) rectangle (6.2,-0.4);
+  \foreach \i in {0,...,8}{\fill[ink!60] (-0.88+\i*0.8,-0.7) circle (0.12);}
+  \draw[dim] (-0.88,-1.6)--(5.52,-1.6) node[midway,below,font=\Large\bfseries] {8 孔距};
+  % wrong: bending at the glass
+  \begin{scope}[shift={(10.2,2.4)}]
+    \draw[black!55,line width=1.6pt] (-0.1,0)--(-0.1,-1.4) (4.74,0)--(6.0,0);
+    \filldraw[fill=glass,draw=ink,line width=1pt,rounded corners=2mm] (0,-0.3) rectangle (4.64,0.3);
+    \draw[legoR,line width=1.4pt,decorate,decoration={zigzag,amplitude=0.7mm,segment length=1.8mm}] (0.3,-0.3)--(0.9,0.3);
+    \hand{-0.3,-1.1}{70}
+    \NO{2.3,1.4}
+  \end{scope}
+  \OK{7.0,0.4}
+\end{tikzpicture}}{鉗子夾住玻璃旁，彎成 8 個孔距寬}
+
+\newcommand{\locator}[1]{\begin{scope}[shift={(#1)}]   % small board with square a1 marked
+  \filldraw[board] (0,0) rectangle (3.2,3.2);
+  \foreach \i in {1,...,7}{\draw[ink!60,line width=0.4pt] (\i*0.4,0)--(\i*0.4,3.2) (0,\i*0.4)--(3.2,\i*0.4);}
+  \fill[legoY] (0,0) rectangle (0.4,0.4); \draw[ink,line width=0.8pt] (0,0) rectangle (0.4,0.4);\end{scope}}
+\panel[f]{s:reedin}{\pc{\tikz{\reed}}{×64}}{\begin{tikzpicture}
+  \locator{-5.2,0.2}
+  \draw[soft,dashed,line width=0.8pt] (-4.8,0.6)--(-0.25,6.25) (-4.8,0.2)--(-0.25,-0.25);
+  \sqfrontbase \bandfront \centremark
+  \foreach \x in {1.5,3.0,4.5}{\begin{scope}[shift={(\x,3)},scale=0.9]\led\end{scope}}
+  \reedfront
+  \hand{4.0,1.75}{0} \press{4.0,1.75}
+  \draw[dim] (3.0,0.6)--(4.0,0.6); \node[font=\Large\bfseries] at (3.5,0.15) {d};
+  \draw[soft,line width=0.6pt] (3.0,0.6)--(3.0,2.75);
+  \draw[legoR,line width=1pt] (4.0,0.6)--(4.0,1.0);
+  % wrong: reed inside the LED band
+  \begin{scope}[shift={(8.2,2.2)},scale=0.55]
+    \filldraw[board] (-0.5*\p,-0.5*\p) rectangle (12.5*\p,12.5*\p); \bandfront
+    \filldraw[fill=glass,draw=ink,line width=0.8pt,rounded corners=1mm] (5.1*\p,5.6*\p) rectangle (10.9*\p,6.4*\p);
+  \end{scope}
+  \NO{12.2,5.6}
+  \OK{7.2,5.6}
+  \node[big] at (10.6,0.6) {×64};
+\end{tikzpicture}}{磁簧插在燈條下方，偏移 d}
+
+\panel[f]{s:diodein}{\pc{\tikz{\dio}}{×64}}{\begin{tikzpicture}
+  \locator{17.0,1.6} \node[big] at (18.6,0.6) {×64};
+  % bend the diode legs 4 holes apart
+  \begin{scope}[shift={(-5.6,4.2)}]
+    \draw[black!55,line width=1.4pt] (-1.4,0)--(1.4,0);
+    \filldraw[fill=diode,draw=ink,line width=0.8pt] (-0.4,-0.19) rectangle (0.4,0.19); \fill[ink] (-0.35,-0.19) rectangle (-0.18,0.19);
+    \draw[move] (0,-0.5)--(0,-1.2);
+    \draw[black!55,line width=1.4pt] (-1.0,-2.6)--(-1.0,-1.8)--(1.0,-1.8)--(1.0,-2.6);
+    \filldraw[fill=diode,draw=ink,line width=0.8pt] (-0.4,-1.99) rectangle (0.4,-1.61); \fill[ink] (-0.35,-1.99) rectangle (-0.18,-1.61);
+    \draw[dim] (-1.0,-3.0)--(1.0,-3.0) node[midway,below,font=\Large\bfseries] {4 孔距};
+  \end{scope}
+  \sqfrontbase \bandfront \reedfront \diodefront
+  \hand{5.0,0.65}{0}
+  \draw[legoR,line width=1.6pt,-{Stealth[length=3.5mm]}] (3.2,-1.2)--(4.62,0.3);
+  \OK{6.9,0.5}
+  \begin{scope}[shift={(9.0,0)}]
+    \sqfrontbase \bandfront \reedfront \diodefront[1]
+    \NO{6.9,0.5}
+  \end{scope}
+\end{tikzpicture}}{二極體插在磁簧下方，黑環在左}
+
+% whole perfboard pair seen from the BACK (flipped top-to-bottom), 25 mm units
+\newcommand{\pairback}{\filldraw[boardback] (0,0) rectangle (12,12);
+  \fill[pattern={Dots[radius=0.6pt,distance=2mm]},pattern color=copper] (0,0) rectangle (12,12);
+  \draw[ink,line width=1.1pt] (0,0) rectangle (12,12) (0,6)--(12,6);
+  \filldraw[board] (0.1,5.0) rectangle (0.6,7.0); \filldraw[board] (11.4,5.0) rectangle (11.9,7.0);
+  \foreach \k in {0,...,8}{\draw[soft!60,line width=0.5pt,dashed] ({0.68+\k*1.332},0.68)--({0.68+\k*1.332},11.336);
+    \draw[soft!60,line width=0.5pt,dashed] (0.68,{0.68+\k*1.332})--(11.336,{0.68+\k*1.332});}}
+\newcommand{\colwires}{\foreach \f in {0,...,7}{\draw[bare,line width=1.8pt] ({0.985+\f*1.332},0.12)--({0.985+\f*1.332},12);
+  \draw[wcol,line width=2.2pt] ({0.985+\f*1.332},12)--({0.985+\f*1.332},13.1);}}
+\newcommand{\rowwires}{\foreach \r in {1,...,8}{\draw[barerow] (0.12,{11.27-(\r-1)*1.332})--(12,{11.27-(\r-1)*1.332});
+  \draw[wrow,line width=2.2pt] (12,{11.27-(\r-1)*1.332})--(13.3,{11.27-(\r-1)*1.332});}}
+% the 64 pieces of tape, one on each crossing
+\newcommand{\crosstapes}{\foreach \f in {0,...,7}\foreach \r in {1,...,8}{\fill[black!80,opacity=0.9] ({0.785+\f*1.332},{11.07-(\r-1)*1.332}) rectangle ++(0.4,0.4);}}
+% small locators
+\newcommand{\locatorback}[1]{\begin{scope}[shift={(#1)}]   % back view: square a1 is top-left
+  \filldraw[boardback] (0,0) rectangle (3.2,3.2);
+  \foreach \i in {1,...,7}{\draw[ink!50,line width=0.4pt] (\i*0.4,0)--(\i*0.4,3.2) (0,\i*0.4)--(3.2,\i*0.4);}
+  \fill[legoY] (0,2.8) rectangle (0.4,3.2); \draw[ink,line width=0.8pt] (0,2.8) rectangle (0.4,3.2);\end{scope}}
+% one square seen from the back, 13 x 13 pads: crop i0 i1 j0 j1 outlined in red, joint at (#5,#6) in yellow
+\newcommand{\minisq}[6]{\begin{scope}[x=0.2cm,y=0.2cm]
+  \fill[pcb!30] (-0.5,-0.5) rectangle (12.5,12.5); \draw[ink,line width=0.8pt] (-0.5,-0.5) rectangle (12.5,12.5);
+  \foreach \i in {0,...,12}\foreach \j in {0,...,12}{\fill[copper] (\i,\j) circle (0.3);}
+  \draw[black!55,line width=1.2pt] (3,-0.5)--(3,12.5); \fill[black!80,opacity=0.55] (1.05,10.05) rectangle (4.95,12.5); \draw[barerow,double distance=0.9pt] (-0.5,12)--(12.5,12);
+  \foreach \i/\j in {4/9,12/9,8/11,12/11}{\fill[ink] (\i,\j) circle (0.35);}
+  \draw[legoR,line width=1.4pt] (#1-0.6,#3-0.6) rectangle (#2+0.6,#4+0.6);
+  \filldraw[fill=legoY,draw=ink] (#5,#6) circle (0.6);\end{scope}}
+
+\panel[b]{s:splay}{}{\begin{tikzpicture}
+  \flipicon{-4.6,5.0}
+  \fill[white] (-0.65,-0.75) rectangle (6.85,6.6);
+  \foreach \y in {-0.6,-0.4,...,6.5}{\draw[soft!50,line width=0.5pt] (-0.65,\y)--(-0.4,\y) (6.6,\y)--(6.85,\y);}
+  \draw[soft,line width=0.8pt] (-0.65,-0.75) rectangle (6.85,6.6);
+  \node[soft,font=\Large] at (3.1,-1.2) {毛巾};
+  \sqbackbase
+  \foreach \i/\j/\dx/\dy in {4/9/-1/1,12/9/1/-1,8/11/-1/1,12/11/1/1}{
+    \draw[black!55,line width=1.6pt] (\i*\p,\j*\p)--++(\dx*0.45,\dy*0.45); \legstub{\i*\p,\j*\p}}
+  \pliers{6.45,4.95}{45}
+  \locatorback{8.8,3.4} \node[big] at (10.4,2.0) {×64};
+\end{tikzpicture}}{翻面放在毛巾上，腳往外撇開}
+
+% ============================== E. WIRES ==============================
+\panel{s:cutwire}{\pc{\tikz{\draw[wcol,line width=2pt] (0,0)--(1.2,0);}}{×8}\pc{\tikz{\draw[wrow,line width=2pt] (0,0)--(1.2,0);}}{×8}}{\begin{tikzpicture}
+  \draw[wcol,line width=3pt] (0,3)--(13.5,3);
+  \draw[wrow,line width=3pt] (0,1)--(13.5,1);
+  \scissors{13.5,3}{0} \scissors{13.5,1}{0}
+  \draw[dim] (0,4.0)--(13.5,4.0) node[midway,above,font=\Large\bfseries] {45 cm};
+  \node[big,legoR] at (17.4,3) {×8}; \node[big,legoB] at (17.4,1) {×8};
+\end{tikzpicture}}{剪 8 條紅線、8 條藍線，各 45 cm}
+
+\panel{s:stripred}{}{\begin{tikzpicture}
+  % remove the insulation 5 cm at a time
+  \draw[bare,line width=2.4pt] (-1.4,4)--(1.67,4);
+  \draw[wcol,line width=4pt] (-2.6,4)--(-1.4,4);
+  \draw[move] (-1.0,4.6)--(-2.4,4.6);
+  \draw[wcol,line width=4pt] (1.67,4)--(15,4);
+  \foreach \x in {3.33,5.0,6.67,8.33,10.0}{\draw[white,line width=1pt] (\x,3.8)--(\x,4.2);}
+  \pliers[legoB]{1.67,4.12}{90}
+  \draw[move] (7.5,3.3)--(7.5,2.2);
+  % result: red and blue the same
+  \draw[bare,line width=2.4pt] (0,1.4)--(10,1.4); \draw[wcol,line width=4pt] (10,1.4)--(15,1.4);
+  \draw[bare,line width=2.4pt] (0,0.6)--(10,0.6); \draw[wrow,line width=4pt] (10,0.6)--(15,0.6);
+  \draw[dim] (0,0)--(10,0) node[midway,below,font=\Large\bfseries] {30 cm};
+  \draw[dim] (10,0)--(15,0) node[midway,below,font=\Large\bfseries] {15 cm};
+  \node[big,legoR] at (17.2,1.4) {×8}; \node[big,legoB] at (17.2,0.4) {×8};
+\end{tikzpicture}}{紅線、藍線都剝掉 30 cm，留 15 cm 尾巴}
+
+\panel{s:tapecut}{\pc{\tikz{\filldraw[fill=black!80,draw=ink] (0,0) circle (0.35); \fill[white] (0,0) circle (0.17);}}{×1}}{\begin{tikzpicture}
+  \filldraw[fill=black!80,draw=ink,line width=1pt] (0,1.5) circle (1.1); \fill[white] (0,1.5) circle (0.55);
+  \fill[black!80] (0,0.4) rectangle (7.5,0.9); \draw[ink,line width=0.8pt] (0,0.4)--(7.5,0.4) (7.5,0.4)--(7.5,0.9);
+  \foreach \x in {2.5,3.0,...,7.0}{\draw[legoR,line width=1pt,dash pattern=on 2pt off 1.5pt] (\x,0.25)--(\x,1.05);}
+  \scissors{7.0,0.65}{90}
+  \draw[dim] (7.9,0.4)--(7.9,0.9); \node[font=\Large\bfseries,anchor=west] at (8.0,0.65) {10};
+  \draw[dim] (6.5,-0.1)--(7.0,-0.1); \node[font=\Large\bfseries] at (6.75,-0.55) {10};
+  \draw[move] (9.2,0.65)--(10.4,0.65);
+  \foreach \i in {0,...,3}\foreach \j in {0,...,3}{\fill[black!80] (11+\i*0.7,-0.4+\j*0.7) rectangle ++(0.5,0.5);}
+  \node[big] at (15.6,0.65) {×64};
+\end{tikzpicture}}{電火布剪成 64 片 10 × 10 mm}
+
+\panel[b]{s:sew}{}{\begin{tikzpicture}
+  % where: the 16 wire starts (red dots); circle = the zoom
+  \begin{scope}[shift={(0,1.4)},scale=0.33]
+    \pairback
+    \foreach \f in {0,...,7}{\fill[legoR] ({0.985+\f*1.332},0.12) circle (0.3);}
+    \foreach \r in {1,...,8}{\fill[legoR] (0.12,{11.27-(\r-1)*1.332}) circle (0.3);}
+    \draw[legoR,line width=1.6pt] (2.317,0.4) circle (1.1);
+  \end{scope}
+  \node[font=\Large\bfseries,legoR] at (2.0,0.7) {16 個紅點};
+  \draw[legoR,dashed,line width=0.8pt] (0.95,1.85)--(5.2,6.2) (0.95,1.25)--(5.2,0.6);
+  % zoom: the board edge, pads, red wire coming down one hole column
+  \begin{scope}[shift={(5.2,0.6)}]
+    \filldraw[fill=pcb!30,draw=legoR,line width=1.2pt] (0,0) rectangle (6.4,5.6);
+    \draw[ink,line width=3pt] (0,0)--(6.4,0); \node[font=\Large\bfseries,anchor=west] at (6.5,0.1) {板邊};
+    \foreach \i in {0,...,7}\foreach \j in {0,...,6}{\fill[copper] (0.4+\i*0.8,0.6+\j*0.8) circle (0.27); \fill[white] (0.4+\i*0.8,0.6+\j*0.8) circle (0.09);}
+    \draw[diode,line width=2pt] (2.0,1.4) circle (0.4) (2.0,0.6) circle (0.4);
+    \node[font=\Huge\bfseries,diode!80!black,anchor=east] at (1.5,1.4) {A}; \node[font=\Huge\bfseries,diode!80!black,anchor=east] at (1.5,0.6) {B};
+    \draw[bare,line width=3pt] (2.0,6.1)--(2.0,1.4);
+    \filldraw[fill=black!60,draw=ink] (2.0,1.4) circle (0.2); \draw[white,line width=1.2pt] (1.88,1.28)--(2.12,1.52) (1.88,1.52)--(2.12,1.28);
+    \draw[black!60,line width=2pt,dash pattern=on 3pt off 2pt] (2.3,1.25)--(2.3,0.75);
+    \filldraw[fill=black!30,draw=ink] (2.0,0.6) circle (0.2); \fill[ink] (2.0,0.6) circle (0.07);
+    \draw[bare,line width=3pt] (2.0,0.6)--(3.7,0.6);
+    \draw[move] (3.3,2.3)--(3.3,0.95);
+    \node[call] at (2.0,2.3) {1}; \node[call] at (2.9,1.25) {2}; \node[call] at (4.2,0.6) {3}; \node[call] at (3.9,2.3) {4};
+  \end{scope}
+  % legend
+  \begin{scope}[shift={(13.6,4.6)}]
+    \filldraw[fill=black!60,draw=ink] (0,0) circle (0.2); \draw[white,line width=1.2pt] (-0.12,-0.12)--(0.12,0.12) (-0.12,0.12)--(0.12,-0.12);
+    \node[font=\Large,anchor=west] at (0.4,0) {插下去};
+    \draw[black!60,line width=2pt,dash pattern=on 3pt off 2pt] (-0.25,-1.0)--(0.25,-1.0); \node[font=\Large,anchor=west] at (0.4,-1.0) {在另一面};
+    \filldraw[fill=black!30,draw=ink] (0,-2.0) circle (0.2); \fill[ink] (0,-2.0) circle (0.07); \node[font=\Large,anchor=west] at (0.4,-2.0) {穿上來};
+  \end{scope}
+\end{tikzpicture}}{每條線的起頭：從 A 孔插下去，B 孔穿回來，壓平}
+
+\panel[b]{s:cols}{\pc{\tikz{\draw[bare,line width=2pt] (0,0)--(1.2,0);}}{×8}}{\begin{tikzpicture}
+  \begin{scope}[scale=0.72]
+    \pairback \colwires
+    \foreach \f in {0,...,7}{\node[font=\large\bfseries,fill=white,draw=ink,inner sep=1.5pt] at ({0.985+\f*1.332},13.55) {C\f};
+      \fill[ink] ({0.985+\f*1.332},0.12) circle (0.1);}
+    \foreach \f/\n in {0/a,7/h}{\node[font=\Huge\bfseries,soft] at ({1.346+\f*1.332},-0.65) {\n};}
+    \node[font=\Huge\bfseries,soft] at (-0.6,10.65) {1}; \node[font=\Huge\bfseries,soft] at (-0.6,1.35) {8};
+    \tapebar{-0.2,11.8}{12.2,11.8}
+  \end{scope}
+  % one square: the wire runs right beside the reed leg
+  \begin{scope}[shift={(10.4,1.4)}]
+    \sqbackbase \colwire \legstub{4*\p,9*\p} \legstub{12*\p,9*\p} \legstub{8*\p,11*\p} \legstub{12*\p,11*\p}
+    \hand{1.5,2.2}{0} \press{1.5,2.2}
+  \end{scope}
+  \zoom{0.93,7.3}{10.2,4.6}{0.01}
+\end{tikzpicture}}{紅線沿孔排拉直，緊貼磁簧的腳}
+
+\panel[b]{s:seam}{}{\begin{tikzpicture}
+  \begin{scope}[shift={(-5.6,1.0)},scale=0.33]\pairback \colwires
+    \draw[legoR,line width=1.6pt] (2.317,6.0) circle (1.0);\end{scope}
+  \draw[legoR,dashed,line width=0.8pt] (-4.84,3.2)--(0,4.0) (-4.84,2.5)--(0,1.6);
+  \begin{scope}
+    \fill[pcb!30] (0,0) rectangle (5,5.6); \draw[ink,line width=1.6pt] (0,2.8)--(5,2.8);
+    \foreach \x in {0.5,1.3,...,4.6}\foreach \y in {0.4,1.2,2.0,3.6,4.4,5.2}{\fill[copper] (\x,\y) circle (0.26); \fill[white] (\x,\y) circle (0.08);}
+    \draw[bare,line width=2.6pt] (2.1,0)--(2.1,2.0) .. controls (2.1,2.6) and (2.5,2.6) .. (2.5,2.8) .. controls (2.5,3.0) and (2.1,3.0) .. (2.1,3.6)--(2.1,5.6);
+    \sj{2.1,2.0} \sj{2.1,3.6}
+    \iron{2.25,3.65}{20}
+    \draw[dim] (5.4,2.0)--(5.4,2.8); \node[font=\Large\bfseries,anchor=west] at (5.6,2.4) {5 mm};
+    \OK{2.5,6.4}
+  \end{scope}
+  \begin{scope}[shift={(10.4,0)}]
+    \fill[pcb!30] (0,0) rectangle (5,5.6); \draw[ink,line width=1.6pt] (0,2.8)--(5,2.8);
+    \foreach \x in {0.5,1.3,...,4.6}\foreach \y in {0.4,1.2,2.0,3.6,4.4,5.2}{\fill[copper] (\x,\y) circle (0.26); \fill[white] (\x,\y) circle (0.08);}
+    \draw[bare,line width=2.6pt] (2.1,-0.6)--(2.1,6.2);
+    \draw[move] (2.1,5.7)--(2.1,6.8); \draw[move] (2.1,-0.1)--(2.1,-1.2);
+    \NO{3.8,6.4}
+  \end{scope}
+\end{tikzpicture}}{接縫兩邊各焊一點，線留一點彎}
+
+\panel[b]{s:rows}{\pc{\tikz{\draw[barerow] (0,0)--(1.2,0);}}{×8}\pc{\tikz{\fill[black!80] (0,0) rectangle (0.4,0.4);}}{×64}}{\begin{tikzpicture}
+  % 1: one piece of tape on every crossing point
+  \begin{scope}[scale=0.62]
+    \pairback \colwires \crosstapes
+    \node[call] at (-0.8,12.6) {1};
+  \end{scope}
+  \draw[move] (8.0,3.7)--(9.0,3.7);
+  % 2: lay the bare blue wires on top of the tape
+  \begin{scope}[shift={(9.6,0)},scale=0.62]
+    \pairback \colwires \crosstapes \rowwires
+    \foreach \r in {1,...,8}{\node[font=\large\bfseries,fill=white,draw=ink,inner sep=1.5pt,anchor=west] at (13.4,{11.27-(\r-1)*1.332}) {R\the\numexpr\r-1\relax};
+      \fill[ink] (0.12,{11.27-(\r-1)*1.332}) circle (0.1);}
+    \tapebar{11.8,-0.2}{11.8,12.2}
+    \node[call] at (-0.8,12.6) {2};
+  \end{scope}
+  % close-up of one crossing
+  \begin{scope}[shift={(20.6,4.4)}]
+    \fill[pcb!30] (0,0) rectangle (2.6,2.6);
+    \draw[bare,line width=2.6pt] (1.3,0)--(1.3,2.6); \fill[black!80] (0.75,0.75) rectangle (1.85,1.85);
+    \draw[barerow,double distance=2.4pt] (0,1.3)--(2.6,1.3);
+    \OK{3.2,2.2}
+  \end{scope}
+  \begin{scope}[shift={(20.6,0.6)}]
+    \fill[pcb!30] (0,0) rectangle (2.6,2.6);
+    \draw[bare,line width=2.6pt] (1.3,0)--(1.3,2.6); \draw[barerow,double distance=2.4pt] (0,1.3)--(2.6,1.3);
+    \NO{3.2,2.2}
+  \end{scope}
+\end{tikzpicture}}{每個交叉點先貼一片電火布，再把藍線壓上去}
+
+% ============================== F. SOLDER JOINTS ==============================
+% back-side crop in hole units (scale the scope so 1 unit = 1 hole)
+\newcommand{\bpadsr}[4]{\fill[pcb!30] (#1-0.5,#3-0.5) rectangle (#2+0.5,#4+0.5);
+  \foreach \i in {#1,...,#2}\foreach \j in {#3,...,#4}{\fill[copper] (\i,\j) circle (0.37); \fill[white] (\i,\j) circle (0.12);}}
+\newcommand{\fillet}[1]{\begin{scope}[shift={(#1)}]   % side view: pad top at y=0
+  \filldraw[fill=black!22,draw=ink,line width=0.7pt] (-0.5,0) .. controls (-0.1,0.05) and (-0.05,0.35) .. (0,0.7) .. controls (0.05,0.35) and (0.1,0.05) .. (0.5,0) -- cycle;
+  \fill[white] (-0.12,0.18) circle (0.05);\end{scope}}
+\newcommand{\sideframe}{\fill[pcb!45] (0,0) rectangle (3.2,0.4); \fill[copper] (1.0,0.4) rectangle (2.2,0.5);
+  \draw[ink,line width=0.8pt] (0,0) rectangle (3.2,0.4); \draw[black!55,line width=1.8pt] (1.6,-0.6)--(1.6,1.6);
+  \filldraw[fill=black!35,draw=ink,line width=0.6pt] (1.82,0.66) circle (0.16);}
+\panel[b]{s:howto}{}{\begin{tikzpicture}
+  \begin{scope}[shift={(0,3)}]\sideframe \iron{1.72,0.55}{35} \node[font=\Large\bfseries] at (4.2,0.2) {2 s}; \node[call] at (0,2.4) {1};\end{scope}
+  \begin{scope}[shift={(5.6,3)}]\sideframe \iron{1.72,0.55}{35} \solder{1.45,0.62}{150} \node[call] at (0,2.4) {2};\end{scope}
+  \begin{scope}[shift={(11.2,3)}]\sideframe \fillet{1.6,0.5} \iron{1.72,0.55}{35} \draw[move] (0.6,1.5)--(-0.4,2.1); \node[call] at (0,2.4) {3};\end{scope}
+  \begin{scope}[shift={(16.8,3)}]\sideframe \fillet{1.6,0.5} \draw[move] (2.6,1.2)--(3.4,2.0); \node[call] at (0,2.4) {4};\end{scope}
+  % good and bad joints
+  \begin{scope}[shift={(3.0,-1.4)}]\fill[pcb!45] (0,0) rectangle (3.2,0.4); \fill[copper] (1.0,0.4) rectangle (2.2,0.5);
+    \draw[black!55,line width=1.8pt] (1.6,-0.6)--(1.6,1.6); \fillet{1.6,0.5} \OK{1.6,2.3}\end{scope}
+  \begin{scope}[shift={(8.6,-1.4)}]\fill[pcb!45] (0,0) rectangle (3.2,0.4); \fill[copper] (1.0,0.4) rectangle (2.2,0.5);
+    \draw[black!55,line width=1.8pt] (1.6,-0.6)--(1.6,1.6); \filldraw[fill=black!22,draw=ink] (1.6,1.05) circle (0.42); \NO{1.6,2.3}\end{scope}
+  \begin{scope}[shift={(14.2,-1.4)}]\fill[pcb!45] (0,0) rectangle (3.2,0.4); \fill[copper] (1.0,0.4) rectangle (2.2,0.5);
+    \draw[black!55,line width=1.8pt] (1.6,-0.6)--(1.6,1.6);
+    \filldraw[fill=black!45,draw=ink,decorate,decoration={random steps,segment length=1mm,amplitude=0.4mm}] (1.1,0.5)--(1.4,1.0)--(1.8,1.0)--(2.1,0.5)--cycle; \NO{1.6,2.3}\end{scope}
+\end{tikzpicture}}{烙鐵先熱 2 秒，再送錫，錫先走，烙鐵後走}
+
+\panel[b]{s:j1}{}{\begin{tikzpicture}
+  \begin{scope}[shift={(-5.0,5.4)}]\minisq{1}{6}{7}{12}{3}{9}\end{scope} \node[font=\Large\bfseries] at (-3.7,4.8) {×64};
+  \node[call,minimum size=11mm,font=\Huge\bfseries] at (-1.4,6.6) {1};
+  \begin{scope}[scale=0.8]
+    \bpadsr{1}{6}{7}{12} \draw[bare,line width=2.6pt] (3,6.5)--(3,12.5); \fill[black!80,opacity=0.55] (1.05,10.05) rectangle (4.95,12.5); \draw[barerow,double distance=2.2pt] (0.5,12)--(6.5,12);
+    \draw[black!55,line width=1.6pt,dashed] (4,9)--(4.7,9.7); \draw[black!55,line width=2.2pt] (4,9)--(2.2,9); \legstub{4,9}
+    \draw[move] (4.9,10.0) .. controls (4.4,11.0) and (2.6,10.6) .. (2.2,9.5);
+  \end{scope}
+  \begin{scope}[shift={(5.6,0)},scale=0.8]
+    \bpadsr{1}{6}{7}{12} \draw[bare,line width=2.6pt] (3,6.5)--(3,12.5); \fill[black!80,opacity=0.55] (1.05,10.05) rectangle (4.95,12.5); \draw[barerow,double distance=2.2pt] (0.5,12)--(6.5,12);
+    \draw[black!55,line width=2.2pt] (4,9)--(2.2,9); \legstub{4,9}
+  \end{scope}
+  \begin{scope}[shift={(11.2,0)},scale=0.8]
+    \bpadsr{1}{6}{7}{12} \draw[bare,line width=2.6pt] (3,6.5)--(3,12.5); \fill[black!80,opacity=0.55] (1.05,10.05) rectangle (4.95,12.5); \draw[barerow,double distance=2.2pt] (0.5,12)--(6.5,12);
+    \draw[black!55,line width=2.2pt] (4,9)--(2.65,9); \legstub{4,9} \sj{3,9}
+    \draw[black!55,line width=2.2pt] (1.4,7.9)--(2.1,8.2);
+  \end{scope}
+  \scissors{13.32,7.2}{180}
+  \OK{16.4,9.2}
+  \begin{scope}[shift={(5.6,0)}]\iron{2.4,7.2}{35} \solder{2.3,7.25}{200}\end{scope}
+\end{tikzpicture}}{焊點 1：磁簧左腳彎到紅線上，焊好，剪掉多的腳}
+
+\panel[b]{s:j2}{}{\begin{tikzpicture}
+  \begin{scope}[shift={(-5.0,6.0)}]\minisq{8}{12}{8}{12}{12}{11}\end{scope} \node[font=\Large\bfseries] at (-3.7,5.4) {×64};
+  \node[call,minimum size=11mm,font=\Huge\bfseries] at (-1.4,6.6) {2};
+  \newcommand{\jtwobase}{\bpadsr{8}{12}{8}{12} \draw[barerow,double distance=2.2pt] (7.5,12)--(12.5,12);
+    \legstub{8,11}}
+  \begin{scope}[shift={(-6.2,0)},scale=0.8]
+    \jtwobase
+    \draw[black!55,line width=1.6pt,dashed] (12,9)--(12.6,8.4);
+    \draw[black!55,line width=2.2pt] (12.12,9)--(12.12,11.6); \draw[black!55,line width=2.2pt] (11.95,11)--(11.95,11.6);
+    \legstub{12,9} \legstub{12,11}
+    \draw[move] (12.9,8.6) .. controls (13.6,9.4) and (13.4,10.6) .. (12.6,11.0);
+  \end{scope}
+  \begin{scope}[shift={(-0.6,0)},scale=0.8]
+    \jtwobase
+    \draw[black!55,line width=2.2pt] (12.12,9)--(12.12,11.6); \draw[black!55,line width=2.2pt] (11.95,11)--(11.95,11.6);
+    \legstub{12,9} \legstub{12,11}
+  \end{scope}
+  \iron{9.15,8.85}{140} \solder{8.95,8.75}{235}
+  \begin{scope}[shift={(5.0,0)},scale=0.8]
+    \jtwobase
+    \draw[black!55,line width=2.2pt] (12.12,9)--(12.12,11.25); \legstub{12,9} \sj{12,11}
+    \draw[black!55,line width=2.2pt] (13.2,12.6)--(13.5,13.0) (13.5,12.4)--(13.8,12.8);
+  \end{scope}
+  \scissors{14.65,9.32}{90}
+  \OK{17.0,7.2}
+  % the blue wire is bare now: solder must not reach it
+  \begin{scope}[shift={(-0.6,-4.6)},scale=0.8]
+    \jtwobase \draw[black!55,line width=2.2pt] (12.12,9)--(12.12,11.25); \legstub{12,9}
+    \filldraw[fill=black!25,draw=ink,line width=0.8pt] (12,11.45) circle (0.8);
+  \end{scope}
+  \NO{10.4,5.0}
+  \begin{scope}[shift={(5.0,-4.6)},scale=0.8]
+    \jtwobase \draw[black!55,line width=2.2pt] (12.12,9)--(12.12,11.25); \legstub{12,9} \sj{12,11}
+  \end{scope}
+  \meter{16.2,2.6}{OL}
+  \draw[legoR,line width=1.2pt] (11.8,5.0) .. controls (12.4,6.4) and (16.8,5.0) .. (16.6,1.65);
+  \draw[ink,line width=1.2pt] (14.6,4.2) .. controls (15.0,3.0) and (15.6,2.2) .. (15.8,1.65);
+  \OK{17.6,5.0}
+\end{tikzpicture}}{焊點 2：錫要少，不能碰到上面的藍線，電表量要不嗶}
+
+\panel[b]{s:j3}{}{\begin{tikzpicture}
+  \begin{scope}[shift={(-5.0,0.6)}]\minisq{5}{11}{9}{12}{8}{12}\end{scope} \node[font=\Large\bfseries] at (-3.7,0.0) {×64};
+  \node[call,minimum size=11mm,font=\Huge\bfseries] at (-1.4,4.6) {3};
+  \newcommand{\jthreebase}{\bpadsr{5}{11}{9}{12} \draw[barerow,double distance=2.2pt] (4.5,12)--(11.5,12);}
+  \begin{scope}[shift={(-3.4,-6)},scale=0.75]
+    \jthreebase \draw[black!55,line width=1.6pt,dashed] (8,11)--(7.4,10.4);
+    \draw[black!55,line width=2.2pt] (8,11)--(8,12.45) arc[start angle=180,end angle=0,radius=0.22]--(8.44,12.1); \legstub{8,11}
+    \draw[move] (7.0,10.6) .. controls (6.4,11.4) and (6.8,12.6) .. (7.6,12.8);
+  \end{scope}
+  \begin{scope}[shift={(2.6,-6)},scale=0.75]
+    \jthreebase \draw[black!55,line width=2.2pt] (8,11)--(8,12.45) arc[start angle=180,end angle=0,radius=0.22]--(8.44,12.1); \legstub{8,11}
+  \end{scope}
+  \iron{8.6,3.0}{35} \solder{8.4,3.05}{150}
+  \begin{scope}[shift={(8.6,-6)},scale=0.75]
+    \jthreebase \draw[black!55,line width=2.2pt] (8,11)--(8,12); \legstub{8,11} \sj{8,12}
+    \draw[black!55,line width=2.2pt] (9.6,13.2)--(9.9,13.6);
+  \end{scope}
+  \scissors{14.6,3.42}{90}
+  \OK{17.6,1.0}
+\end{tikzpicture}}{焊點 3：二極體黑環那隻腳勾住藍線，焊好}
+
+\panel[b]{s:all64}{}{\begin{tikzpicture}
+  \begin{scope}[scale=0.85]
+    \pairback \colwires \rowwires
+    \foreach \f in {0,...,7}\foreach \r in {1,...,8}{
+      \pgfmathsetmacro\xo{0.68+\f*1.332+0.05}\pgfmathsetmacro\yo{11.336-\r*1.332+0.05}
+      \foreach \i/\j in {3/9,12/11,8/12}{\fill[legoY] ({\xo+\i*0.1016},{\yo+\j*0.1016}) circle (0.075);}}
+    \draw[diode,line width=2.4pt,opacity=0.85,-{Stealth[length=4mm]}] (1.346,10.67)--(10.67,10.67)--(10.67,9.338)--(1.346,9.338)--(1.346,8.006)--(10.67,8.006)--(10.67,6.674)--(1.346,6.674)--(1.346,5.342)--(10.67,5.342)--(10.67,4.01)--(1.346,4.01)--(1.346,2.678)--(10.67,2.678)--(10.67,1.346)--(1.346,1.346);
+  \end{scope}
+  \node[call,minimum size=9mm,font=\Large\bfseries] at (14.0,6.0) {1}; \node[call,minimum size=9mm,font=\Large\bfseries] at (15.2,6.0) {2}; \node[call,minimum size=9mm,font=\Large\bfseries] at (16.4,6.0) {3};
+  \node[big] at (15.2,4.2) {×64};
+\end{tikzpicture}}{每一格都焊 1、2、3，一排一排做}
+
+\panel{s:dupont}{\pc{\tikz{\draw[ink,line width=1.6pt] (0,0)--(1.2,0); \fill[ink] (-0.15,-0.08) rectangle (0,0.08) (1.2,-0.08) rectangle (1.35,0.08);}}{×8}}{\begin{tikzpicture}
+  % 1 cut a jumper in half
+  \begin{scope}[shift={(0,4)}]
+    \draw[ink,line width=2pt] (0,0)--(4,0); \fill[ink] (-0.4,-0.15) rectangle (0,0.15) (4,-0.15) rectangle (4.4,0.15);
+    \scissors{2,0}{90} \node[call] at (-0.4,1.6) {1};\end{scope}
+  % 2 strip 1 cm
+  \begin{scope}[shift={(6.4,4)}]
+    \draw[ink,line width=2.6pt] (0,0)--(2.8,0); \draw[bare,line width=1.6pt] (2.8,0)--(3.6,0); \fill[ink] (-0.4,-0.15) rectangle (0,0.15);
+    \pliers[legoB]{2.8,0.15}{90} \draw[dim] (2.8,-0.5)--(3.6,-0.5) node[midway,below,font=\large\bfseries] {1 cm}; \node[call] at (-0.4,1.6) {2};\end{scope}
+  % 3 twist with the board tail
+  \begin{scope}[shift={(12.6,4)}]
+    \draw[wcol,line width=2.6pt] (0,0)--(1.4,0); \draw[ink,line width=2.6pt] (3.0,0)--(4.4,0); \fill[ink] (4.4,-0.15) rectangle (4.8,0.15);
+    \draw[bare,line width=1.4pt] plot[domain=1.4:3.0,samples=40] (\x,{0.14*sin(\x*900)});
+    \draw[bare,line width=1.4pt] plot[domain=1.4:3.0,samples=40] (\x,{-0.14*sin(\x*900)});
+    \draw[move] (2.2,0.9) arc[start angle=90,end angle=380,radius=0.5]; \node[call] at (-0.4,1.6) {3};\end{scope}
+  % 4 solder
+  \begin{scope}[shift={(0,0)}]
+    \draw[wcol,line width=2.6pt] (0,0)--(1.4,0); \draw[ink,line width=2.6pt] (3.0,0)--(4.4,0);
+    \filldraw[fill=black!22,draw=ink,line width=0.7pt] (1.4,-0.18) rectangle (3.0,0.18);
+    \iron{2.2,0.2}{50} \node[call] at (-0.4,1.6) {4};\end{scope}
+  % 5 tape
+  \begin{scope}[shift={(6.4,0)}]
+    \draw[wcol,line width=2.6pt] (0,0)--(1.4,0); \draw[ink,line width=2.6pt] (3.0,0)--(4.4,0);
+    \fill[legoY,opacity=0.7] (1.1,-0.3) rectangle (3.3,0.3); \foreach \x in {1.4,1.8,...,3.1}{\draw[ink!50,line width=0.5pt] (\x,-0.3)--(\x+0.2,0.3);}
+    \draw[move] (2.2,0.9) arc[start angle=90,end angle=380,radius=0.5]; \node[call] at (-0.4,1.6) {5};\end{scope}
+  % 6 label flag
+  \begin{scope}[shift={(12.6,0)}]
+    \draw[ink,line width=2.6pt] (0,0)--(4.4,0); \fill[ink] (4.4,-0.15) rectangle (4.8,0.15);
+    \filldraw[fill=white,draw=ink,line width=0.8pt] (2.6,0)--(2.6,0.9)--(3.8,0.9)--(3.8,0)--cycle; \node[font=\Large\bfseries] at (3.2,0.45) {C0};
+    \pen{3.8,0.9}{45} \node[call] at (-0.4,1.6) {6}; \OK{2.0,-0.9}\end{scope}
+  \begin{scope}[shift={(20.6,2.6)},scale=0.2]\pairback \colwires \rowwires
+    \foreach \f in {0,...,7}{\draw[legoR,line width=1pt] ({0.985+\f*1.332},13.1) circle (0.45);}
+    \foreach \r in {1,...,8}{\draw[legoR,line width=1pt] (13.3,{11.27-(\r-1)*1.332}) circle (0.45);}\end{scope}
+  \node[big] at (22.0,1.4) {×16};
+\end{tikzpicture}}{每條線尾接一段杜邦線，貼上名字}
+
+\newcommand{\checkframe}[3]{% display, probe on C (red or black), probe on R
+  \filldraw[boardback] (0,0) rectangle (3,3); \foreach \k in {1,2}{\draw[soft!60,dashed] (\k,0)--(\k,3) (0,\k)--(3,\k);}
+  \draw[wcol,line width=2pt] (0.5,3)--(0.5,3.6); \filldraw[fill=white,draw=ink] (0.1,3.6) rectangle (0.9,4.1); \node[font=\bfseries] at (0.5,3.85) {C0};
+  \draw[wrow,line width=2pt] (3,2.5)--(3.5,2.5); \filldraw[fill=white,draw=ink] (3.5,2.25) rectangle (4.3,2.75); \node[font=\bfseries] at (3.9,2.5) {R0};
+  \fill[black!45] (1.5,0.5) circle (0.32); \hand{1.5,0.55}{-20}
+  \meter{5.4,0.6}{#1}
+  \draw[#2,line width=1.4pt] (0.9,3.85) .. controls (2.4,4.6) and (4.6,1.6) .. (5.0,-0.35);
+  \draw[#3,line width=1.4pt] (4.3,2.5) .. controls (5.2,2.5) and (5.8,1.0) .. (5.8,-0.35);}
+\panel[b]{s:check}{}{\begin{tikzpicture}
+  \begin{scope}\checkframe{0.6}{legoR}{ink}\OK{6.9,2.6}\end{scope}
+  \begin{scope}[shift={(8.4,0)}]\checkframe{OL}{ink}{legoR}\OK{6.9,2.6}\end{scope}
+  \begin{scope}[shift={(16.8,0)}]\checkframe{0.6}{ink}{legoR}\NO{6.9,2.6}
+    \draw[move] (5.4,-1.2)--(5.4,-2.4); \node[call,minimum size=10mm,font=\Large\bfseries] at (5.4,-3.0) {\ref{s:diodein}};\end{scope}
+  \node[big] at (11.6,-2.6) {×64};
+\end{tikzpicture}}{電表撥到二極體檔：紅棒接 C、黑棒接 R 要有 0.6}
+
+% ============================== G. LED STRIPS ==============================
+\newcommand{\stripbit}[1]{% strip piece 0..#1 wide, rows 5V(top) D GND(bottom), data to the right
+  \filldraw[fill=white,draw=ink,line width=0.8pt] (0,0) rectangle (#1,1.4);}
+\panel{s:cutstrip}{\pc{\tikz{\filldraw[fill=white,draw=ink] (0,0) rectangle (1.4,0.3); \fill[legoY] (0.35,0.15) circle (0.07) (1.05,0.15) circle (0.07);}}{5 m}}{\begin{tikzpicture}
+  \stripbit{13}
+  \foreach \x in {1.5,4.5,7.5,10.5}{\begin{scope}[shift={(\x,0.7)},scale=1.8]\led\end{scope} \draw[-{Stealth[length=2mm]},legoG,line width=1pt] (\x+0.6,0.2)--(\x+1.0,0.2);}
+  \foreach \x in {3,6,9,12}{\foreach \y in {0.25,0.7,1.15}{\fill[copper] (\x-0.45,\y-0.12) rectangle (\x-0.1,\y+0.12); \fill[copper] (\x+0.1,\y-0.12) rectangle (\x+0.45,\y+0.12);}}
+  \draw[cutline,line width=1.8pt] (6,-0.4)--(6,1.8);
+  \scissors{6,1.45}{90}
+  \node[font=\large\bfseries,anchor=east] at (-0.1,1.15) {5V}; \node[font=\large\bfseries,anchor=east] at (-0.1,0.7) {D}; \node[font=\large\bfseries,anchor=east] at (-0.1,0.25) {GND};
+  % 8 pieces of 8
+  \begin{scope}[shift={(0,-3.2)}]
+    \foreach \k in {0,1,2}{\filldraw[fill=white,draw=ink,line width=0.6pt] (0,{-\k*0.55}) rectangle (10.4,{-\k*0.55+0.4});
+      \foreach \x in {0.65,1.95,...,10.4}{\fill[legoY] (\x,{-\k*0.55+0.2}) circle (0.09);}}
+    \foreach \y in {-1.35,-1.65,-1.95}{\fill[ink] (5.2,\y) circle (0.07);}
+    \draw[dim] (0,0.8)--(10.4,0.8) node[midway,above,font=\Large\bfseries] {8 顆};
+    \node[big] at (12.4,-0.4) {×8};
+  \end{scope}
+\end{tikzpicture}}{沿銅墊中間剪開，剪成 8 條，每條 8 顆}
+
+\panel[f]{s:stick}{}{\begin{tikzpicture}
+  \begin{scope}[scale=0.72]
+    \pairfront \tapebar{-0.3,6}{12.3,6} \gridlines
+    \foreach \r in {1,...,8}{\pgfmathsetmacro\yc{0.68+(\r-0.5)*1.332}
+      \filldraw[fill=white,draw=ink,line width=0.6pt] (0.76,\yc-0.2) rectangle (11.26,\yc+0.2);
+      \foreach \f in {0,...,7}{\fill[legoY] ({1.346+\f*1.332},\yc) circle (0.1);}}
+    \foreach \r in {1,3,5,7}{\pgfmathsetmacro\yc{0.68+(\r-0.5)*1.332}
+      \draw[-{Stealth[length=3mm]},legoG,line width=1.6pt] (2.1,\yc)--(3.1,\yc);
+      \draw[legoG,line width=1.6pt] (11.26,\yc) .. controls (11.9,\yc) and (11.9,\yc+1.332) .. (11.26,\yc+1.332);}
+    \foreach \r in {2,4,6,8}{\pgfmathsetmacro\yc{0.68+(\r-0.5)*1.332}
+      \draw[-{Stealth[length=3mm]},legoG,line width=1.6pt] (10.0,\yc)--(9.0,\yc);}
+    \foreach \r in {2,4,6}{\pgfmathsetmacro\yc{0.68+(\r-0.5)*1.332}
+      \draw[legoG,line width=1.6pt] (0.76,\yc) .. controls (0.12,\yc) and (0.12,\yc+1.332) .. (0.76,\yc+1.332);}
+    \draw[lead,legoG,line width=2pt] (-1.6,1.346)--(0.7,1.346); \node[font=\Large\bfseries,anchor=east] at (-1.7,1.346) {DI};
+    % peel and press the last strip
+    \draw[fill=white,draw=ink,line width=0.6pt] (11.26,10.65) .. controls (12.4,11.0) and (12.6,12.0) .. (12.2,12.4) -- (12.0,12.2) .. controls (12.3,11.8) and (12.0,11.2) .. (11.26,11.0);
+    \hand{6.0,10.65}{0}
+  \end{scope}
+  \begin{scope}[shift={(11.2,5.2)}]
+    \filldraw[fill=white,draw=ink] (0,0) rectangle (3.4,0.8); \draw[-{Stealth[length=3mm]},legoG,line width=1.6pt] (0.6,0.4)--(2.8,0.4);
+    \draw[move] (-0.4,-0.5)--(3.8,-0.5); \OK{4.6,0.4}\end{scope}
+  \begin{scope}[shift={(11.2,2.4)}]
+    \filldraw[fill=white,draw=ink] (0,0) rectangle (3.4,0.8); \draw[-{Stealth[length=3mm]},legoR,line width=1.6pt] (2.8,0.4)--(0.6,0.4);
+    \draw[move] (-0.4,-0.5)--(3.8,-0.5); \NO{4.6,0.4}\end{scope}
+\end{tikzpicture}}{撕掉背膠貼在格子中線，箭頭照蛇行方向}
+
+% right-end turn: strip 1 (bottom, data to the right) and strip 2 (top, data to the left)
+\newcommand{\turnright}{\filldraw[fill=white,draw=ink,line width=0.8pt] (0,0) rectangle (4,1.4); \filldraw[fill=white,draw=ink,line width=0.8pt] (0,2.4) rectangle (4,3.8);
+  \foreach \y in {0.25,0.7,1.15,2.65,3.1,3.55}{\fill[copper] (3.45,\y-0.12) rectangle (3.9,\y+0.12);}
+  \draw[-{Stealth[length=2.5mm]},legoG,line width=1.2pt] (1.2,0.7)--(2.2,0.7); \draw[-{Stealth[length=2.5mm]},legoG,line width=1.2pt] (2.2,3.1)--(1.2,3.1);
+  \fill[legoY] (0.6,0.7) circle (0.15) (0.6,3.1) circle (0.15);
+  \node[font=\bfseries,anchor=east] at (3.4,1.15) {5V}; \node[font=\bfseries,anchor=east] at (3.4,0.25) {G};
+  \node[font=\bfseries,anchor=east] at (3.4,2.65) {5V}; \node[font=\bfseries,anchor=east] at (3.4,3.55) {G};}
+\newcommand{\jvfive}{\draw[legoR,line width=2.2pt] (3.85,1.15) .. controls (4.6,1.15) and (4.6,2.65) .. (3.85,2.65);}
+\newcommand{\jvdata}{\draw[legoG,line width=2.2pt] (3.85,0.7) .. controls (5.3,0.7) and (5.3,3.1) .. (3.85,3.1);}
+\newcommand{\jvgnd}{\draw[ink,line width=2.2pt] (3.85,0.25) .. controls (6.0,0.25) and (6.0,3.55) .. (3.85,3.55);}
+\panel{s:jumper}{}{\begin{tikzpicture}
+  \begin{scope}[shift={(21.4,4.4)}]
+    \fill[pcb!30] (0,0) rectangle (3.6,3.4);
+    \foreach \r in {0,...,7}{\filldraw[fill=white,draw=ink,line width=0.4pt] (0.3,0.25+\r*0.4) rectangle (3.3,0.4+\r*0.4);}
+    \foreach \r in {0,2,4,6}{\draw[legoR,line width=1.2pt] (3.35,0.52+\r*0.4) ellipse (0.18 and 0.3);}
+    \foreach \r in {1,3,5}{\draw[legoB,line width=1.2pt] (0.25,0.52+\r*0.4) ellipse (0.18 and 0.3);}
+    \node[font=\bfseries,legoR,anchor=west] at (3.6,1.7) {1–4}; \node[font=\bfseries,legoB,anchor=east] at (0,1.7) {5};
+  \end{scope}
+  \begin{scope}[shift={(0,5)}]\turnright \foreach \y in {0.25,0.7,1.15,2.65,3.1,3.55}{\fill[black!25] (3.68,\y) circle (0.13);}
+    \iron{3.7,1.2}{25} \node[call] at (-0.4,4.3) {1};\end{scope}
+  \begin{scope}[shift={(7,5)}]\turnright \jvfive \sj{3.85,1.15} \sj{3.85,2.65} \node[call] at (-0.4,4.3) {2};\end{scope}
+  \begin{scope}[shift={(14,5)}]\turnright \jvfive \jvdata \sj{3.85,0.7} \sj{3.85,3.1} \node[call] at (-0.4,4.3) {3};\end{scope}
+  \begin{scope}[shift={(0,-0.6)}]\turnright \jvfive \jvdata \jvgnd \sj{3.85,0.25} \sj{3.85,3.55} \node[call] at (-0.4,4.3) {4}; \OK{6.6,1.9}\end{scope}
+  % left-end turn is upside down: GND is the short one
+  \begin{scope}[shift={(15.4,-0.6)},xscale=-1]
+    \filldraw[fill=white,draw=ink,line width=0.8pt] (0,0) rectangle (4,1.4); \filldraw[fill=white,draw=ink,line width=0.8pt] (0,2.4) rectangle (4,3.8);
+    \foreach \y in {0.25,0.7,1.15,2.65,3.1,3.55}{\fill[copper] (3.45,\y-0.12) rectangle (3.9,\y+0.12);}
+    \draw[ink,line width=2.2pt] (3.85,1.15) .. controls (4.6,1.15) and (4.6,2.65) .. (3.85,2.65);
+    \draw[legoG,line width=2.2pt] (3.85,0.7) .. controls (5.3,0.7) and (5.3,3.1) .. (3.85,3.1);
+    \draw[legoR,line width=2.2pt] (3.85,0.25) .. controls (6.0,0.25) and (6.0,3.55) .. (3.85,3.55);
+    \node[font=\bfseries,anchor=west] at (3.4,1.15) {G}; \node[font=\bfseries,anchor=west] at (3.4,0.25) {5V};
+    \node[font=\bfseries,anchor=west] at (3.4,2.65) {G}; \node[font=\bfseries,anchor=west] at (3.4,3.55) {5V};
+  \end{scope}
+  \node[call] at (16.0,3.7) {5};
+  \node[big] at (23.2,1.2) {×7};
+\end{tikzpicture}}{轉角跳線：5V 接 5V、D 接 D、G 接 G}
+
+% ============================== H. DIVIDERS ==============================
+\newcommand{\divstrip}[1]{% 266 x 12 mm drawn 13.3 x 1.2; #1 = 0 slots on top, 1 slots on bottom + LED notches
+  \filldraw[fill=foam,draw=ink,line width=1pt] (0,0) rectangle (13.3,1.2);
+  \foreach \k in {0,...,8}{\ifnum#1=0 \fill[white] ({\k*1.6625-0.08},0.6) rectangle ({\k*1.6625+0.08},1.25); \draw[ink,line width=0.6pt] ({\k*1.6625-0.08},1.2)--({\k*1.6625-0.08},0.6)--({\k*1.6625+0.08},0.6)--({\k*1.6625+0.08},1.2);
+    \else \fill[white] ({\k*1.6625-0.08},-0.05) rectangle ({\k*1.6625+0.08},0.6); \draw[ink,line width=0.6pt] ({\k*1.6625-0.08},0)--({\k*1.6625-0.08},0.6)--({\k*1.6625+0.08},0.6)--({\k*1.6625+0.08},0);\fi}
+  \ifnum#1=1 \foreach \k in {0,...,7}{\fill[white] ({(\k+0.5)*1.6625-0.28},-0.05) rectangle ({(\k+0.5)*1.6625+0.28},0.25);
+    \draw[ink,line width=0.6pt] ({(\k+0.5)*1.6625-0.28},0)--({(\k+0.5)*1.6625-0.28},0.25)--({(\k+0.5)*1.6625+0.28},0.25)--({(\k+0.5)*1.6625+0.28},0);}\fi}
+\panel{s:divcut}{\pc{\tikz{\filldraw[fill=foam,draw=ink] (0,0) rectangle (1.2,0.9);}}{×1}}{\begin{tikzpicture}
+  \begin{scope}[shift={(0,4.4)}]\divstrip{0}
+    \draw[dim] (0,1.7)--(1.6625,1.7) node[midway,above,font=\large\bfseries] {33.3};
+    \draw[dim] (13.8,0)--(13.8,1.2) node[midway,right,font=\large\bfseries] {12};
+    \draw[dim] (2.2,0.6)--(2.2,1.2); \node[font=\large\bfseries,anchor=west] at (2.3,0.9) {6};
+    \knife{4.99,0.6}{70}
+    \node[big] at (16.4,0.6) {×9};\end{scope}
+  \begin{scope}[shift={(0,0.6)}]\divstrip{1}
+    \draw[dim] (13.8,0)--(13.8,1.2) node[midway,right,font=\large\bfseries] {12};
+    \draw[dim] (0.55,-0.6)--(1.11,-0.6) node[midway,below,font=\large\bfseries] {11};
+    \node[big] at (16.4,0.6) {×9};\end{scope}
+  \draw[dim] (0,-1.6)--(13.3,-1.6) node[midway,below,font=\Large\bfseries] {266};
+\end{tikzpicture}}{珍珠板切 18 條：9 條槽朝上，9 條槽朝下加燈條缺口}
+
+\panel{s:crate}{}{\begin{tikzpicture}
+  \begin{scope}[iso,scale=0.9,shift={(-3,-3,0)}]
+    \filldraw[fill=foam,draw=ink,line width=0.9pt] (-3,0,0)--(3,0,0)--(3,0,1.2)--(0.08,0,1.2)--(0.08,0,0.6)--(-0.08,0,0.6)--(-0.08,0,1.2)--(-3,0,1.2)--cycle;
+    \filldraw[fill=foam!80!black,draw=ink,line width=0.9pt] (0,-3,2.2)--(0,3,2.2)--(0,3,3.4)--(0,0.08,3.4)--(0,0.08,2.8)--(0,-0.08,2.8)--(0,-0.08,3.4)--(0,-3,3.4)--cycle;
+  \end{scope}
+  \draw[move,line width=2pt] (-2.75,2.6)--(-2.75,1.3);
+  \draw[move] (1.2,0.2)--(3.0,0.2);
+  \begin{scope}[shift={(4.6,-3.4)}]
+    \fill[black!12] (0.15,-0.15) rectangle (6.55,6.25);
+    \foreach \k in {0,...,8}{\draw[ink,line width=5pt] (\k*0.8,0)--(\k*0.8,6.4) (0,\k*0.8)--(6.4,\k*0.8);
+      \draw[foam,line width=3.4pt] (\k*0.8,0)--(\k*0.8,6.4) (0,\k*0.8)--(6.4,\k*0.8);}
+  \end{scope}
+  \OK{11.8,2.6}
+\end{tikzpicture}}{槽對槽卡在一起，做成 8×8 格}
+
+% ============================== I. ELECTRONICS ==============================
+% TXS0108E module: top row VB B1..B8 GND, bottom row VA A1..A8 OE. #1 = pins to highlight, e.g. {t0} or {b9}
+\newcommand{\txs}[1]{\filldraw[fill=legoB!75!black,draw=ink,line width=1pt,rounded corners=1mm] (0,0) rectangle (6,3.2);
+  \foreach \n [count=\k from 0] in {VB,B1,B2,B3,B4,B5,B6,B7,B8,GND}{\filldraw[fill=legoY!70,draw=ink,line width=0.5pt] (0.55+\k*0.55,2.8) circle (0.15);
+    \node[white,font=\scriptsize\bfseries,rotate=90,anchor=east] at (0.55+\k*0.55,2.58) {\n};}
+  \foreach \n [count=\k from 0] in {VA,A1,A2,A3,A4,A5,A6,A7,A8,OE}{\filldraw[fill=legoY!70,draw=ink,line width=0.5pt] (0.55+\k*0.55,0.4) circle (0.15);
+    \node[white,font=\scriptsize\bfseries,rotate=90,anchor=west] at (0.55+\k*0.55,0.62) {\n};}
+  \foreach \hp in {#1}{\ifx\hp\empty\else\expandafter\txshl\hp\fi}}
+\def\txshl#1#2{\if#1t\filldraw[fill=legoR,draw=ink,line width=0.8pt] (0.55+#2*0.55,2.8) circle (0.22);\else
+  \filldraw[fill=legoR,draw=ink,line width=0.8pt] (0.55+#2*0.55,0.4) circle (0.22);\fi}
+% the same module standing up, 2.4 x 4.9: A side left (x 0.35), B side right (x 2.05), pin k at y = 4.5 - 0.46k.
+% VA/VB y 4.5, A1/B1 y 4.04, OE/GND y 0.36. Dashed orange = wire 8 (VA to OE) on the back.
+\newcommand{\txsv}{\filldraw[fill=legoB!75!black,draw=ink,line width=1pt,rounded corners=1mm] (0,0) rectangle (2.4,4.9);
+  \foreach \k in {0,...,9}{\filldraw[fill=legoY!70,draw=ink,line width=0.5pt] (0.35,4.5-0.46*\k) circle (0.14) (2.05,4.5-0.46*\k) circle (0.14);}
+  \foreach \y/\n in {4.5/VA,4.04/A1,0.36/OE}{\node[white,font=\scriptsize\bfseries,anchor=west] at (0.52,\y) {\n};}
+  \foreach \y/\n in {4.5/VB,4.04/B1,0.36/GND}{\node[white,font=\scriptsize\bfseries,anchor=east] at (1.88,\y) {\n};}
+  \draw[diode,line width=1.6pt,dash pattern=on 3pt off 2pt] (0.35,4.5)--(0.35,4.75)--(1.15,4.75)--(1.15,0.12)--(0.35,0.12)--(0.35,0.36);}
+\newcommand{\pynqicon}[1]{\begin{scope}[shift={(#1)}]   % pins along the bottom: 3.3V (0.6,-0.7) GND (1.4,-0.7) AR0 (2.2,-0.7)
+  \filldraw[fill=legoP,draw=ink,line width=1pt] (0,-1.2) rectangle (2.9,1.8); \fill[black!80] (1.1,0.4) rectangle (1.8,1.1);
+  \foreach \x/\n in {0.6/3.3V,1.4/GND,2.2/AR0}{\fill[ink] (\x,-0.7) circle (0.12); \node[font=\scriptsize\bfseries,anchor=south] at (\x,-0.52) {\n};}
+  \node[font=\bfseries] at (1.45,1.45) {PYNQ};\end{scope}}
+% PYNQ corner with the Arduino headers, 6.6 x 3.4. Pin tops: 3.3V (1.2,2.2) 5V (2.0,2.2) GND (2.8,2.2) GND (3.6,2.2) AR0 (5.2,2.2)
+\newcommand{\pynqhdr}{\filldraw[fill=legoP,draw=ink,line width=1pt] (0,0) rectangle (6.6,3.4);
+  \fill[black!85] (0.7,1.85) rectangle (4.1,2.55); \fill[black!85] (4.7,1.85) rectangle (6.3,2.55);
+  \foreach \x/\n in {1.2/3.3V,2.0/5V,2.8/GND,3.6/GND,5.2/AR0,5.9/AR1}{\fill[black!40] (\x-0.13,2.07) rectangle (\x+0.13,2.33);
+    \node[font=\scriptsize\bfseries,rotate=90,anchor=east] at (\x,1.75) {\n};}
+  \node[font=\bfseries] at (3.3,0.45) {PYNQ};}
+\newcommand{\adapter}[1]{\begin{scope}[shift={(#1)}]\filldraw[fill=black!80,draw=ink,line width=1pt,rounded corners=1mm] (0,0) rectangle (1.8,1.4);
+  \node[white,font=\bfseries] at (0.9,0.7) {5V};\end{scope}}
+% DC jack, levers on top: + lever (1.4..2.0, 1.8..2.3), - lever (2.3..2.9); wires go in from the right at y 1.5
+\newcommand{\jackT}{\filldraw[fill=black!75,draw=ink,line width=1pt] (0,0) rectangle (3,1.8); \filldraw[fill=black!40,draw=ink] (0,0.9) circle (0.45);
+  \filldraw[fill=legoR,draw=ink] (1.4,1.8) rectangle (2.0,2.3); \filldraw[fill=ink!60,draw=ink] (2.3,1.8) rectangle (2.9,2.3);
+  \node[white,font=\Large\bfseries] at (1.7,1.0) {+}; \node[white,font=\Large\bfseries] at (2.6,1.0) {−};}
+% DC jack turned so the terminals face right: + at (2.5,2.1), - at (2.5,0.9), plug cable enters at (0,1.5)
+\newcommand{\pjack}{\filldraw[fill=black!75,draw=ink,line width=1pt] (0,0) rectangle (2,3);
+  \filldraw[fill=black!40,draw=ink] (0.65,1.5) circle (0.4);
+  \filldraw[fill=legoR,draw=ink] (2,1.85) rectangle (2.5,2.35); \filldraw[fill=ink!60,draw=ink] (2,0.65) rectangle (2.5,1.15);
+  \node[white,font=\Large\bfseries] at (1.5,2.1) {+}; \node[white,font=\Large\bfseries] at (1.5,0.9) {−};}
+% end of an LED strip seen from above, 6 x 2.4, copper pads at the left end, pad centres x 0.375, y 2.0 / 1.2 / 0.4.
+% #1 = h: strip head (5V, DI, GND from the top)   t: strip tail (GND, DO, 5V from the top)
+\newcommand{\padpiece}[1]{\filldraw[fill=white,draw=ink,line width=1pt] (0,0) rectangle (6,2.4);
+  \foreach \y in {0.4,1.2,2.0}{\fill[copper] (0.05,\y-0.25) rectangle (0.7,\y+0.25);}
+  \foreach \x in {2.9,5.0}{\begin{scope}[shift={(\x,1.2)},scale=2.2]\led\end{scope}}
+  \if#1h\node[font=\large\bfseries,anchor=west] at (0.75,2.0) {5V}; \node[font=\large\bfseries,anchor=west] at (0.75,1.2) {DI};
+    \node[font=\large\bfseries,anchor=west] at (0.75,0.4) {GND}; \draw[-{Stealth[length=2.5mm]},legoG,line width=1.4pt] (3.6,0.3)--(4.4,0.3);
+  \else\node[font=\large\bfseries,anchor=west] at (0.75,2.0) {GND}; \node[font=\large\bfseries,anchor=west] at (0.75,1.2) {DO};
+    \node[font=\large\bfseries,anchor=west] at (0.75,0.4) {5V}; \draw[-{Stealth[length=2.5mm]},legoG,line width=1.4pt] (4.4,0.3)--(3.6,0.3);\fi}
+% wire number tag, power wire with a white halo so crossings look like hops, junction dot, two wires twisted together
+\tikzset{wtag/.style={rectangle,draw=ink,fill=white,line width=1pt,font=\large\bfseries,minimum size=6.5mm,inner sep=1.5pt},
+  pw/.style={line width=2.6pt,preaction={draw=white,line width=5.6pt}}}
+\newcommand{\jdot}[2][ink]{\fill[#1] (#2) circle (0.14);}
+\newcommand{\twist}[2]{\draw[black!35,line width=1.3pt] (#1)--(#2);
+  \draw[black!60,line width=1.1pt,decorate,decoration={zigzag,amplitude=0.08cm,segment length=0.14cm}] (#1)--(#2);}
+% board outline with the 8 strips, for small "where is it" maps (12 x 12 units)
+\newcommand{\stripmap}{\filldraw[board] (0,0) rectangle (12,12);
+  \foreach \r in {1,...,8}{\pgfmathsetmacro\yc{0.68+(\r-0.5)*1.332}\filldraw[fill=white,draw=ink,line width=0.4pt] (0.76,\yc-0.2) rectangle (11.26,\yc+0.2);}}
+
+% ---------- the whole wiring on one page ----------
+\fullpanel{s:wiremap}{}{\begin{tikzpicture}
+  % where on the board
+  \begin{scope}[shift={(12.6,8.0)},scale=0.4167]\stripmap
+    \filldraw[fill=legoB!75!black,draw=ink] (-1.5,0.3) rectangle (-0.5,2.3);
+    \draw[legoR,line width=1.6pt] (0.76,1.346) circle (0.7) (0.76,10.654) circle (0.7);\end{scope}
+  \draw[soft,dashed,line width=0.9pt] (12.92,8.56)--(11.0,6.0) (12.92,12.44)--(11.0,16.6);
+  % PYNQ first, its wires lie on top
+  \begin{scope}[shift={(-6.5,-6.5)}]\pynqhdr\end{scope}
+  % wires
+  \draw[pw,legoR] (1.0,11.6)--(6.4,11.6)--(6.4,5.6)--(7.05,5.6);          % 1
+  \draw[pw,legoR] (1.6,11.6)--(1.6,17.0)--(7.05,17.0);                    % 3
+  \draw[pw,ink] (1.0,10.4)--(1.2,10.4)--(1.2,1.2)--(6.0,1.2)--(6.0,4.0)--(7.05,4.0);  % 2
+  \draw[pw,ink] (-3.7,-4.3)--(-3.7,-0.5)--(1.2,-0.5)--(1.2,1.2);          % 9
+  \draw[pw,ink] (4.45,2.26)--(6.0,2.26)--(6.0,4.0)--(7.05,4.0);           % 6
+  \draw[pw,legoR] (4.45,6.4)--(5.6,6.4)--(5.6,5.6)--(7.05,5.6);           % 5
+  \draw[pw,legoG] (4.45,5.94)--(5.2,5.94)--(5.2,4.8)--(7.05,4.8);         % 7
+  \draw[pw,ink] (1.2,10.4)--(1.2,18.6)--(7.05,18.6);                      % 4
+  \draw[pw,diode] (2.75,6.4)--(1.7,6.4)--(1.7,-1.6)--(-5.3,-1.6)--(-5.3,-4.3);   % 10
+  \draw[pw,legoG] (2.75,5.94)--(2.1,5.94)--(2.1,-2.2)--(-1.3,-2.2)--(-1.3,-4.3); % 11
+  % parts on top of the wire ends
+  \begin{scope}[shift={(7,3.6)}]\padpiece{h}\end{scope}
+  \begin{scope}[shift={(7,16.6)}]\padpiece{t}\end{scope}
+  \begin{scope}[shift={(2.4,1.9)}]\txsv\end{scope}
+  \begin{scope}[shift={(-1.5,9.5)}]\pjack\end{scope}
+  \adapter{-5.3,10.3} \draw[ink,line width=2.4pt] (-3.5,11.0)--(-1.5,11.0);
+  \NO{-4.5,-2.55}
+  \jdot[legoR]{1.6,11.6} \jdot[legoR]{6.4,5.6} \jdot{1.2,10.4} \jdot{6.0,2.26} \jdot{1.2,1.2}
+  % labels
+  \node[font=\Large\bfseries,anchor=west] at (13.2,4.8) {燈條頭};
+  \node[font=\Large\bfseries,anchor=west] at (13.2,17.8) {燈條尾};
+  \node[font=\large\bfseries] at (-0.5,9.0) {DC 母座};
+  \node[font=\large\bfseries] at (-4.4,9.8) {變壓器};
+  \node[font=\large\bfseries] at (3.6,7.3) {TXS0108E};
+  % wire numbers
+  \foreach \p/\t in {{4.0,11.6}/1,{1.2,8.0}/2,{4.0,17.0}/3,{4.0,18.6}/4,{5.6,6.0}/5,{5.2,2.26}/6,{5.2,5.2}/7,{3.55,4.2}/8,{-1.5,-0.5}/9,{-4.6,-1.6}/10,{0.4,-2.2}/11}{\node[wtag] at (\p) {\t};}
+\end{tikzpicture}}{總圖：方框數字是線的號碼，下面一條一條接}
+
+% ---------- cut the wires ----------
+\newcommand{\cutw}[5]{\node[wtag] at (#1,#2) {#3};
+  \draw[bare,line width=1.8pt] ($(#1,#2)+(0.6,0)$)--++(0.35,0);
+  \draw[#4,line width=3.2pt] ($(#1,#2)+(0.95,0)$)--++({#5*0.2},0);
+  \draw[bare,line width=1.8pt] ($(#1,#2)+({0.95+#5*0.2},0)$)--++(0.35,0);
+  \node[font=\Large\bfseries,anchor=west] at ($(#1,#2)+({1.4+#5*0.2},0)$) {#5 cm};}
+\newcommand{\dupw}[4]{\node[wtag] at (#1,#2) {#3};
+  \filldraw[fill=black!20,draw=black!40] ($(#1,#2)+(0.6,-0.17)$) rectangle ++(0.6,0.34);
+  \draw[#4,line width=3.2pt] ($(#1,#2)+(1.2,0)$)--++(3.0,0);
+  \filldraw[fill=ink,draw=ink] ($(#1,#2)+(4.2,-0.17)$) rectangle ++(0.7,0.34); \draw[black!55,line width=1.4pt] ($(#1,#2)+(4.9,0)$)--++(0.4,0);
+  \draw[cutline] ($(#1,#2)+(1.5,-0.5)$)--++(0,1.0);}
+\panel{s:pwcut}{}{\begin{tikzpicture}
+  \node[font=\Large,anchor=west] at (-0.4,1.2) {紅 = 5V\quad 黑 = GND（沒有黑線就用藍線）};
+  \cutw{0}{0}{1}{legoR}{20}    \cutw{0}{-1.2}{2}{ink}{20}
+  \cutw{0}{-2.4}{3}{legoR}{40} \cutw{0}{-3.6}{4}{ink}{40}
+  \cutw{12}{0}{5}{legoR}{10}   \cutw{12}{-1.2}{6}{ink}{10}
+  \cutw{12}{-2.4}{7}{legoG}{8} \cutw{12}{-3.6}{8}{diode}{3}
+  \dupw{0}{-6.0}{9}{ink} \dupw{6.4}{-6.0}{10}{diode} \dupw{12.8}{-6.0}{11}{legoG}
+  \scissors{1.5,-6.0}{-90}
+  \node[font=\Large,anchor=west] at (6.4,-7.3) {杜邦線剪掉一頭，留公頭};
+\end{tikzpicture}}{照號碼剪線，兩頭都剝 5 mm}
+
+% ---------- DC jack ----------
+\panel{s:dcjack}{\pc{\tikz[scale=0.5]{\jackT}}{×1}}{\begin{tikzpicture}
+  % 1 twist 1 and 3 into one
+  \begin{scope}[shift={(0.6,4.6)}]
+    \draw[legoR,line width=3pt] (0,1.0)--(1.8,0.6); \draw[legoR,line width=3pt] (0,0.0)--(1.8,0.4);
+    \node[wtag] at (-0.5,1.0) {1}; \node[wtag] at (-0.5,0.0) {3};
+    \twist{1.8,0.5}{3.0,0.5}
+    \draw[-{Stealth[length=2.5mm]},line width=1.3pt] (2.1,1.0) arc[start angle=150,end angle=30,radius=0.35];
+    \draw[dim] (1.8,-0.5)--(3.0,-0.5) node[midway,below,font=\large\bfseries] {8 mm};
+    \node[call] at (-0.6,2.2) {1};\end{scope}
+  % 2 press the + lever, push 1+3 in
+  \begin{scope}[shift={(5.4,4.0)}]\jackT \hand{1.7,2.35}{0} \press{1.7,2.35}
+    \draw[legoR,line width=3pt] (5.4,1.5)--(4.0,1.5); \twist{4.0,1.5}{3.1,1.5} \draw[move] (5.0,0.9)--(3.6,0.9);
+    \node[wtag] at (6.0,1.5) {1+3}; \node[call] at (-0.4,2.4) {2};\end{scope}
+  % 3 press the - lever, push 2+4 in
+  \begin{scope}[shift={(13.2,4.0)}]\jackT \hand{2.6,2.35}{0} \press{2.6,2.35}
+    \draw[ink,line width=3pt] (5.4,1.5)--(4.0,1.5); \twist{4.0,1.5}{3.1,1.5} \draw[move] (5.0,0.9)--(3.6,0.9);
+    \node[wtag] at (6.0,1.5) {2+4}; \node[call] at (-0.4,2.4) {3};\end{scope}
+  % 4 pull lightly: nothing comes out
+  \begin{scope}[shift={(5.4,-0.6)}]\jackT
+    \draw[legoR,line width=3pt] (5.4,1.7)--(3.0,1.7); \draw[ink,line width=3pt] (5.4,1.2)--(3.0,1.2);
+    \draw[move] (5.7,0.4)--(6.9,0.4); \OK{7.6,1.4} \node[call] at (-0.4,2.4) {4};\end{scope}
+  % do not plug in yet
+  \begin{scope}[shift={(15.2,-0.4)}]\adapter{0,0} \draw[ink,line width=2pt] (1.8,0.7)--(2.8,0.7); \fill[ink] (2.8,0.5) rectangle (3.3,0.9); \NO{1.6,-0.7}\end{scope}
+\end{tikzpicture}}{紅線 1+3 扭成一股插 +，黑線 2+4 插 −．先不要插電}
+
+% ---------- module: B side ----------
+\panel{s:txs}{\pc{\tikz[scale=0.25]{\txs{}}}{×1}}{\begin{tikzpicture}
+  \begin{scope}[scale=1.6]\txs{t0,t1,t9}\end{scope}
+  \draw[legoR,line width=3pt] (0.88,4.48)--(0.88,7.0); \node[wtag] at (0.88,7.45) {5};
+  \draw[legoG,line width=3pt] (1.76,4.48)--(1.76,7.0); \node[wtag] at (1.76,7.45) {7};
+  \draw[ink,line width=3pt] (8.8,4.48)--(8.8,7.0); \node[wtag] at (8.8,7.45) {6};
+  \draw[move] (0.2,6.8)--(0.2,5.4); \draw[move] (9.5,6.8)--(9.5,5.4);
+  % side view: in from the front, solder on the back
+  \begin{scope}[shift={(12.6,1.2)}]
+    \filldraw[fill=legoB!75!black,draw=ink,line width=1pt] (0,1.4) rectangle (4,1.9);
+    \draw[ink,line width=3pt] (2,4.4)--(2,1.9); \draw[bare,line width=1.8pt] (2,1.9)--(2,0.9);
+    \fill[black!35] (1.55,1.4)--(2.45,1.4)--(2.0,0.95)--cycle;
+    \iron{2.3,1.15}{-25} \draw[move] (2.6,4.2)--(2.6,2.6);
+    \node[font=\Large\bfseries,anchor=east] at (-0.2,2.6) {正面}; \node[font=\Large\bfseries,anchor=east] at (-0.2,0.7) {背面};\end{scope}
+\end{tikzpicture}}{線從正面插進孔，翻到背面焊：5 接 VB，7 接 B1，6 接 GND}
+
+% ---------- module: A side ----------
+\panel{s:txsa}{\pc{\tikz{\draw[ink,line width=1.6pt] (0,0)--(1.0,0); \fill[ink] (1.0,-0.08) rectangle (1.3,0.08);}}{×2}}{\begin{tikzpicture}
+  \begin{scope}[scale=1.6]\txs{b0,b1}\end{scope}
+  \draw[diode,line width=3pt] (0.88,0.64)--(0.88,-2.0)--(10.2,-2.0);
+  \draw[legoG,line width=3pt] (1.76,0.64)--(1.76,-1.0)--(10.2,-1.0);
+  \foreach \y in {-1.0,-2.0}{\filldraw[fill=ink,draw=ink] (10.2,\y-0.17) rectangle (10.9,\y+0.17); \draw[black!55,line width=1.4pt] (10.9,\y)--(11.3,\y);}
+  \node[wtag] at (6.4,-1.0) {11}; \node[wtag] at (6.4,-2.0) {10};
+  \draw[move] (11.7,-1.5)--(12.9,-1.5); \node[font=\Large\bfseries,anchor=west] at (13.1,-1.5) {PYNQ};
+\end{tikzpicture}}{杜邦線剪掉的那頭焊上來：10 接 VA，11 接 A1}
+
+% ---------- module: VA to OE on the back ----------
+\panel{s:oe}{\pc{\tikz{\draw[diode,line width=2pt] (0,0)--(0.9,0);}}{3 cm}}{\begin{tikzpicture}
+  \flipicon{0.6,4.2} \node[font=\Large\bfseries] at (0.6,2.9) {模組背面};
+  \begin{scope}[shift={(13.6,0.6)},xscale=-1.6,yscale=1.6]\txs{b0,b9}\end{scope}
+  \draw[diode,line width=3pt] (12.72,1.24) .. controls (12.72,-0.6) and (4.8,-0.6) .. (4.8,1.24);
+  \sj{12.72,1.24} \sj{4.8,1.24}
+  \iron{12.72,1.24}{-35}
+  \node[wtag] at (8.76,-0.14) {8};
+\end{tikzpicture}}{模組翻到背面：8 號短線焊在 VA 和 OE 的焊點上}
+
+% ---------- put the module next to the strip head ----------
+\panel[f]{s:place}{}{\begin{tikzpicture}
+  % lower left corner of the board, 1 unit = 5 mm
+  \fill[pcb!45] (0,0) rectangle (13,11.5);
+  \fill[pattern={Dots[radius=0.5pt,distance=2.5mm]},pattern color=ink!35] (0,0) rectangle (13,11.5);
+  \draw[ink,line width=1.6pt] (0,11.5)--(0,0)--(13,0);
+  \draw[ink,line width=1.2pt] (3.4,3.4)--(3.4,11.5) (3.4,3.4)--(13,3.4) (10.06,3.4)--(10.06,11.5) (3.4,10.06)--(13,10.06);
+  \node[font=\Large\bfseries] at (6.73,9.0) {a1};
+  \filldraw[fill=white,draw=ink,line width=0.8pt] (3.8,5.83) rectangle (13.4,7.63);
+  \foreach \y in {6.13,6.73,7.33}{\fill[copper] (3.85,\y-0.2) rectangle (4.3,\y+0.2);}
+  \begin{scope}[shift={(6.73,6.73)},scale=2.4]\led\end{scope}
+  \draw[-{Stealth[length=2.5mm]},legoG,line width=1.4pt] (8.4,6.0)--(9.6,6.0);
+  \draw[pw,legoR] (-1.55,8.8)--(0.8,8.8)--(0.8,7.33)--(3.9,7.33);
+  \draw[pw,legoG] (-1.55,8.34)--(0.4,8.34)--(0.4,6.73)--(3.9,6.73);
+  \draw[pw,ink] (-1.55,4.66)--(1.2,4.66)--(1.2,6.13)--(3.9,6.13);
+  \begin{scope}[shift={(-3.6,4.3)}]\txsv\end{scope}
+  \tapebar{-4.0,6.4}{-0.8,6.4}
+  \node[wtag] at (0.8,8.05) {5}; \node[wtag] at (-0.6,8.34) {7}; \node[wtag] at (0.0,4.66) {6};
+  \draw[dim] (0,1.6)--(3.4,1.6) node[midway,below,font=\large\bfseries] {17};
+  \node[font=\Large\bfseries,soft] at (-2.4,10.6) {板子外面};
+  % where on the board
+  \begin{scope}[shift={(15.0,3.0)},scale=0.4]\stripmap
+    \filldraw[fill=legoB!75!black,draw=ink] (-1.5,0.3) rectangle (-0.5,2.3);
+    \draw[legoR,line width=1.6pt] (0.76,1.346) circle (1.2);\end{scope}
+\end{tikzpicture}}{模組貼在 a1 角左邊的板子外面，5、7、6 拉到燈條頭}
+
+% ---------- solder the strip head ----------
+\panel[f]{s:head}{}{\begin{tikzpicture}
+  % 1 tin all three pads
+  \begin{scope}[shift={(0,4.4)}]
+    \begin{scope}[shift={(4.4,0)},scale=0.85]\padpiece{h}\end{scope}
+    \foreach \y in {0.34,1.02,1.7}{\sj{4.72,\y}}
+    \iron{4.72,1.85}{35} \solder{4.5,1.95}{150}
+    \node[call] at (-0.4,3.0) {1};\end{scope}
+  % 2 wires 1 + 5 on 5V
+  \begin{scope}[shift={(11,4.4)}]
+    \begin{scope}[shift={(4.4,0)},scale=0.85]\padpiece{h}\end{scope}
+    \foreach \y in {0.34,1.02,1.7}{\sj{4.72,\y}}
+    \draw[legoR,line width=2.6pt] (0.6,2.4)--(2.8,1.7); \draw[legoR,line width=2.6pt] (0.6,1.0)--(2.8,1.7);
+    \twist{2.8,1.7}{4.75,1.7}
+    \node[wtag] at (0.2,2.4) {1}; \node[wtag] at (0.2,1.0) {5};
+    \iron{4.72,1.85}{35}
+    \node[call] at (-0.4,3.0) {2};\end{scope}
+  % 3 wires 2 + 6 + 9 on GND
+  \begin{scope}[shift={(0,-0.6)}]
+    \begin{scope}[shift={(4.4,0)},scale=0.85]\padpiece{h}\end{scope}
+    \foreach \y in {0.34,1.02,1.7}{\sj{4.72,\y}}
+    \draw[legoR!40,line width=2.6pt] (1.8,1.7)--(4.75,1.7);
+    \foreach \y/\t in {1.25/2,0.34/6,-0.6/9}{\draw[ink,line width=2.6pt] (0.6,\y)--(2.8,0.34); \node[wtag] at (0.2,\y) {\t};}
+    \twist{2.8,0.34}{4.75,0.34}
+    \iron{4.72,0.2}{-30}
+    \node[call] at (-0.4,2.6) {3};\end{scope}
+  % 4 wire 7 on DI
+  \begin{scope}[shift={(11,-0.6)}]
+    \begin{scope}[shift={(4.4,0)},scale=0.85]\padpiece{h}\end{scope}
+    \foreach \y in {0.34,1.02,1.7}{\sj{4.72,\y}}
+    \draw[legoR!40,line width=2.6pt] (1.8,1.7)--(4.75,1.7); \draw[ink!35,line width=2.6pt] (1.8,0.34)--(4.75,0.34);
+    \draw[legoG,line width=2.6pt] (0.6,1.02)--(4.75,1.02); \node[wtag] at (0.2,1.02) {7};
+    \iron{4.72,1.17}{35}
+    \OK{10.3,1.0} \node[call] at (-0.4,2.6) {4};\end{scope}
+\end{tikzpicture}}{燈條頭：1+5 焊 5V，2+6+9 焊 GND，7 焊 DI}
+
+% ---------- solder the strip tail ----------
+\panel[f]{s:power}{}{\begin{tikzpicture}
+  % 1 tin GND and 5V, DO stays empty
+  \begin{scope}[shift={(0,0)}]
+    \begin{scope}[shift={(4.4,0)},scale=0.85]\padpiece{t}\end{scope}
+    \sj{4.72,1.7} \sj{4.72,0.34} \NO{3.5,1.02}
+    \iron{4.72,1.85}{35}
+    \node[call] at (-0.4,2.9) {1};\end{scope}
+  % 2 wire 4 on GND, wire 3 on 5V
+  \begin{scope}[shift={(11,0)}]
+    \begin{scope}[shift={(4.4,0)},scale=0.85]\padpiece{t}\end{scope}
+    \sj{4.72,1.7} \sj{4.72,0.34}
+    \draw[ink,line width=2.6pt] (0.6,1.7)--(4.75,1.7); \node[wtag] at (0.2,1.7) {4};
+    \draw[legoR,line width=2.6pt] (0.6,0.34)--(4.75,0.34); \node[wtag] at (0.2,0.34) {3};
+    \NO{3.2,1.02} \OK{10.3,1.0}
+    \node[call] at (-0.4,2.9) {2};\end{scope}
+  % where: left end of rank 8
+  \begin{scope}[shift={(8.6,-5.2)},scale=0.36]\stripmap
+    \draw[legoR,line width=1.6pt] (0.76,10.654) circle (1.2);\end{scope}
+  \draw[soft,dashed,line width=0.9pt] (8.87,-1.36)--(6.0,-0.1);
+\end{tikzpicture}}{燈條尾在第 8 排左端：4 焊 GND，3 焊 5V，中間 DO 不接}
+
+% ---------- plug into the PYNQ ----------
+\panel{s:pynq}{}{\begin{tikzpicture}
+  \begin{scope}[scale=1.8]\pynqhdr\end{scope}
+  \foreach \x/\t/\c in {2.16/10/diode,5.04/9/ink,9.36/11/legoG}{
+    \draw[\c,line width=3pt] (\x,5.9)--(\x,7.8); \node[wtag] at (\x,8.25) {\t};
+    \filldraw[fill=ink,draw=ink] (\x-0.2,4.7) rectangle (\x+0.2,5.9); \draw[black!55,line width=1.6pt] (\x,4.7)--(\x,4.1);
+    \draw[move] (\x+0.6,5.9)--(\x+0.6,4.6);}
+  \NO{3.6,5.0}
+  \node[font=\Large,soft] at (5.94,-0.7) {腳位以板上的字為準};
+\end{tikzpicture}}{公頭插 PYNQ：10 插 3.3V，9 插 GND，11 插 AR0，5V 不插}
+
+% ---------- check before power ----------
+\panel{s:pwcheck}{}{\begin{tikzpicture}
+  % 1 beep mode, no sound
+  \begin{scope}[shift={(0,4.4)}]
+    \meter{0.9,1.2}{OL} \node[font=\large\bfseries] at (0.9,2.8) {嗶嗶檔};
+    \begin{scope}[shift={(3.0,0.4)},scale=0.7]\padpiece{h}\end{scope}
+    \draw[legoR,line width=1.4pt] (1.3,0.25) .. controls (1.8,-0.6) and (2.4,2.2) .. (3.26,1.8);
+    \draw[ink,line width=1.4pt] (0.5,0.25) .. controls (0.6,-0.8) and (2.4,0.2) .. (3.26,0.68);
+    \OK{8.2,1.2} \node[call] at (-0.7,2.8) {1};\end{scope}
+  % beeps: short, find it first
+  \begin{scope}[shift={(10.6,4.4)}]
+    \meter{0.9,1.2}{0.00} \beep{1.85,1.9}
+    \begin{scope}[shift={(3.0,0.4)},scale=0.7]\padpiece{h}\end{scope}
+    \draw[legoR,line width=1.4pt] (1.3,0.25) .. controls (1.8,-0.6) and (2.4,2.2) .. (3.26,1.8);
+    \draw[ink,line width=1.4pt] (0.5,0.25) .. controls (0.6,-0.8) and (2.4,0.2) .. (3.26,0.68);
+    \NO{8.2,1.2}\end{scope}
+  % 2 plug in the adapter
+  \begin{scope}[shift={(0,-0.8)}]
+    \adapter{0,0.2} \draw[ink,line width=2pt] (1.8,0.9) .. controls (2.6,0.9) and (2.6,1.5) .. (3.4,1.5);
+    \begin{scope}[shift={(3.4,0)}]\pjack\end{scope}
+    \draw[legoR,line width=2.4pt] (5.9,2.1)--(7.0,2.1); \draw[ink,line width=2.4pt] (5.9,0.9)--(7.0,0.9);
+    \draw[move] (1.9,2.3)--(3.1,2.3); \node[call] at (-0.7,2.8) {2};\end{scope}
+  % 3 volts at the head and at the tail
+  \begin{scope}[shift={(10.6,-0.8)}]
+    \meter{0.9,1.2}{5.0} \node[font=\large\bfseries] at (0.9,2.8) {DC V};
+    \begin{scope}[shift={(3.0,0.4)},scale=0.7]\padpiece{h}\end{scope}
+    \draw[legoR,line width=1.4pt] (1.3,0.25) .. controls (1.8,-0.6) and (2.4,2.2) .. (3.26,1.8);
+    \draw[ink,line width=1.4pt] (0.5,0.25) .. controls (0.6,-0.8) and (2.4,0.2) .. (3.26,0.68);
+    \node[big] at (8.6,1.4) {×2}; \node[font=\Large\bfseries] at (8.6,0.2) {頭、尾};
+    \node[call] at (-0.7,2.8) {3};\end{scope}
+\end{tikzpicture}}{插電前 5V 和 GND 不能嗶．插電後燈條頭、尾都要量到約 5 V}
+
+% PMOD header: pins 1-6 top row, 7-12 bottom row (5/11 GND, 6/12 3.3V)
+\newcommand{\pmodhdr}[2]{% #1 = colour, #2 = list pin/label for the signal pins
+  \filldraw[fill=black!80,draw=ink,line width=1.2pt] (0,0) rectangle (8.4,3.2);
+  \foreach \i in {0,...,5}{\pgfmathtruncatemacro\t{\i+1}\pgfmathtruncatemacro\b{\i+7}
+    \filldraw[fill=black!40,draw=white,line width=0.8pt] (0.4+\i*1.35,1.75) rectangle (1.3+\i*1.35,2.65);
+    \filldraw[fill=black!40,draw=white,line width=0.8pt] (0.4+\i*1.35,0.55) rectangle (1.3+\i*1.35,1.45);
+    \node[white,font=\large\bfseries] at (0.85+\i*1.35,2.2) {\t}; \node[white,font=\large\bfseries] at (0.85+\i*1.35,1.0) {\b};}
+  \foreach \i/\l in {#2}{\pgfmathsetmacro\xx{0.85+mod(\i-1,6)*1.35}\pgfmathsetmacro\yy{\i<7 ? 2.2 : 1.0}
+    \filldraw[fill=#1,draw=white,line width=0.8pt] (\xx-0.45,\yy-0.45) rectangle (\xx+0.45,\yy+0.45);
+    \node[white,font=\large\bfseries] at (\xx,\yy) {\i};
+    \pgfmathsetmacro\ly{\i<7 ? 4.0 : -0.8}\pgfmathsetmacro\lz{\i<7 ? 4.35 : -1.15}
+    \draw[#1,line width=2pt] (\xx,\yy)--(\xx,\ly);
+    \node[font=\large\bfseries,fill=white,draw=ink,inner sep=2pt] at (\xx,\lz) {\l};}}
+\panel{s:pmoda}{}{\begin{tikzpicture}
+  \pmodhdr{legoB}{1/R0,2/R1,3/R2,4/R3,7/R4,8/R5,9/R6,10/R7}
+  \node[font=\Huge\bfseries,anchor=east] at (-0.4,1.6) {PMOD A};
+  \foreach \x in {5.95,7.3}{\fill[legoR,opacity=0.25] (\x-0.5,0.5) rectangle (\x+0.5,2.7);}
+\end{tikzpicture}}{藍線 R0–R7 插 PMOD A；1 號腳照板上的字}
+
+\panel{s:pmodb}{}{\begin{tikzpicture}
+  \pmodhdr{legoR}{1/C0,2/C1,3/C2,4/C3,7/C4,8/C5,9/C6,10/C7}
+  \node[font=\Huge\bfseries,anchor=east] at (-0.4,1.6) {PMOD B};
+  \NO{5.95,-1.0} \NO{7.3,-1.0} \NO{5.95,4.2} \NO{7.3,4.2}
+\end{tikzpicture}}{紅線 C0–C7 插 PMOD B；5、6、11、12 腳不接}
+
+% ============================== J. ASSEMBLE AND TEST ==============================
+\panel[f]{s:stack}{}{\begin{tikzpicture}[iso,scale=0.95]
+  \slab{0}{0.3}{4.85}{legoY!70!white}
+  \slab{2.0}{2.12}{4.85}{pcb}
+  \foreach \r in {-3.5,-2.5,...,3.5}{\filldraw[fill=white,draw=ink,line width=0.3pt] (-4.2,{\r-0.15},2.12)--(4.2,{\r-0.15},2.12)--(4.2,{\r+0.15},2.12)--(-4.2,{\r+0.15},2.12)--cycle;}
+  \begin{scope}[shift={(0,0,4.0)}]
+    \foreach \i in {-4,...,4}{\filldraw[fill=foam!80!black,draw=ink,line width=0.4pt] ({\i*1.075},-4.3,0)--({\i*1.075},4.3,0)--({\i*1.075},4.3,0.7)--({\i*1.075},-4.3,0.7)--cycle;}
+    \foreach \i in {-4,...,4}{\filldraw[fill=foam,draw=ink,line width=0.4pt] (-4.3,{\i*1.075},0)--(4.3,{\i*1.075},0)--(4.3,{\i*1.075},0.7)--(-4.3,{\i*1.075},0.7)--cycle;}
+  \end{scope}
+  \slab[fill opacity=0.85]{6.4}{6.55}{4.85}{white} \isogrid{6.55}{4.3}
+  \foreach \z in {1.4,3.5,5.8}{\draw[move,line width=2pt] (0,-5.6,{\z+0.6})--(0,-5.6,{\z-0.4});}
+  \foreach \x/\y in {-4.85/-4.85,4.85/-4.85,4.85/4.85,-4.85/4.85}{\fill[legoY,opacity=0.7] ({\x-0.5},{\y},6.56)--({\x+0.5},{\y},6.56)--({\x+0.5},{\y},6.0)--({\x-0.5},{\y},6.0)--cycle;}
+  \node[call] at (-6.2,-4.6,0.2) {1}; \node[call] at (-6.2,-4.6,2.1) {2}; \node[call] at (-6.2,-4.6,4.4) {3}; \node[call] at (-6.2,-4.6,6.5) {4};
+\end{tikzpicture}}{底板 → 洞洞板 → 分隔格 → 壓克力，先用膠帶固定}
+
+\newcommand{\codebox}[1]{\node[draw=ink,fill=black!85,text=legoG,font=\ttfamily\large,inner sep=2.5mm,anchor=west,align=left] {#1};}
+\panel{s:soft}{}{\begin{tikzpicture}
+  % laptop
+  \filldraw[fill=black!15,draw=ink,line width=1pt] (0,1.2) rectangle (3.4,3.4); \filldraw[fill=glass!40,draw=ink] (0.2,1.4) rectangle (3.2,3.2);
+  \filldraw[fill=black!30,draw=ink,line width=1pt] (-0.3,0.9)--(3.7,0.9)--(3.4,1.2)--(0,1.2)--cycle;
+  \foreach \y/\n in {2.8/.bit,2.3/.hwh,1.8/sw/}{\node[font=\small\ttfamily,anchor=west] at (0.4,\y) {\n};}
+  \draw[ink,line width=2pt] (3.7,1.0) .. controls (5,1.0) and (5,1.6) .. (6.2,1.6);
+  \draw[move] (4.0,2.6)--(6.0,2.6);
+  \pynqicon{6.4,1.0}
+  \begin{scope}[shift={(0,-1.6)}]\codebox{make -C sw/c libengine.so}\end{scope}
+  \begin{scope}[shift={(0,-3.2)}]\codebox{python3 sw/pynq/bringup.py}\end{scope}
+  \draw[move] (11.0,-3.2)--(12.4,-3.2);
+  \filldraw[fill=black!85,draw=ink,line width=1pt] (12.6,-4.3) rectangle (16.4,-2.1); \node[legoG,font=\ttfamily\Huge\bfseries] at (14.5,-3.2) {CHS1};
+  \OK{17.2,-2.2}
+\end{tikzpicture}}{把檔案放到 PYNQ，執行兩行指令，螢幕要出現 CHS1}
+
+\newcommand{\minigrid}{\fill[black!85] (0,0) rectangle (8,8);
+  \foreach \i in {0,...,8}{\draw[black!60,line width=0.5pt] (\i,0)--(\i,8) (0,\i)--(8,\i);}}
+\panel{s:ledtest}{}{\begin{tikzpicture}
+  \begin{scope}[scale=0.75]
+    \minigrid
+    \fill[white] (0.5,0.5) circle (0.32); \foreach \a in {0,45,...,315}{\draw[legoY,line width=1.2pt] ($(0.5,0.5)+(\a:0.42)$)--($(0.5,0.5)+(\a:0.7)$);}
+    \draw[diode,line width=2pt,-{Stealth[length=3.5mm]}] (1.2,0.5)--(7.5,0.5)--(7.5,1.5)--(0.5,1.5)--(0.5,2.5)--(3.5,2.5);
+    \foreach \f/\n in {0/a,7/h}{\node[font=\Large\bfseries] at (\f+0.5,-0.5) {\n};}
+    \foreach \r in {1,2,3}{\node[font=\Large\bfseries] at (-0.5,\r-0.5) {\r};}
+  \end{scope}
+  \OK{6.9,5.4}
+  \draw[move] (7.2,2.6)--(8.8,2.6); \NO{8.0,3.4}
+  \begin{scope}[shift={(9.2,1.4)}]
+    \node[draw=ink,fill=black!85,text=legoG,font=\ttfamily\large,inner sep=2.5mm,anchor=south west,align=left] at (0,0) {chess\_hw.py\\[1mm]LED\_FLIP\_ROWS\\LED\_FLIP\_COLS\\LED\_SERPENTINE};
+  \end{scope}
+\end{tikzpicture}}{白燈從 a1 走到 h1，再到 a2；順序錯就改設定}
+
+\panel{s:reedtest}{}{\begin{tikzpicture}
+  \begin{scope}[scale=0.62]
+    \minigrid \fill[legoG] (4,1) rectangle (5,2); \draw[black!60] (4,1) rectangle (5,2);
+    \pawnm{4.5,1.45}
+  \end{scope}
+  \draw[move] (5.6,2.5)--(7.4,2.5);
+  \filldraw[fill=black!85,draw=ink,line width=1pt] (7.6,0) rectangle (12.6,5);
+  \foreach \f in {0,...,7}\foreach \r in {0,...,7}{\fill[black!55] (8.05+\f*0.55,0.3+\r*0.55) rectangle (8.45+\f*0.55,0.7+\r*0.55);}
+  \fill[legoG] (8.05+4*0.55,0.3+1*0.55) rectangle (8.45+4*0.55,0.7+1*0.55);
+  \OK{13.4,4.4}
+  \node[draw=ink,fill=black!85,text=legoG,font=\ttfamily\large,inner sep=2.5mm,anchor=south west,align=left] at (13.0,0) {REED\_FLIP\_ROWS\\REED\_FLIP\_COLS};
+  \node[big] at (3.0,-1.0) {×64};
+\end{tikzpicture}}{每一格放一次棋子，該格亮綠燈；位置錯就改設定}
+
+% troubleshooting rows: \trow{y}{symptom picture}{fix picture}{text}
+\newcommand{\trow}[4]{\begin{scope}[shift={(0,#1)}]
+  \begin{scope}[scale=0.38]\minigrid #2\end{scope}
+  \draw[move] (3.6,1.5)--(5.0,1.5);
+  \begin{scope}[shift={(5.6,0)}]#3\end{scope}
+  \node[font=\Large,anchor=west] at (13.6,1.5) {#4};\end{scope}}
+\fullpanel{s:trouble}{}{\begin{tikzpicture}
+  \trow{20}{\fill[legoR,opacity=0.8] (0,3) rectangle (8,4);}{\checkframe{OL}{legoR}{ink}}{整排沒反應：那條線或焊點斷了}
+  \trow{15}{\fill[legoR,opacity=0.8] (5,2) rectangle (6,3);}{\begin{scope}[scale=1.4,shift={(1,1)}]\dio\end{scope}\NO{3.4,1.4}}{單格沒反應：二極體反了（\ref{s:diodein}）或死點（\ref{s:dead}）}
+  \trow{10}{\fill[legoG] (2,5) rectangle (3,6) (6,5) rectangle (7,6) (2,1) rectangle (3,2);}{\fill[pcb!30] (0,0) rectangle (2.6,2.6);
+    \draw[bare,line width=2.6pt] (1.3,0)--(1.3,2.6); \draw[barerow,double distance=2.4pt] (0,1.3)--(2.6,1.3); \NO{3.4,2.2}}{沒放棋子卻亮：紅藍線相碰（\ref{s:rows}）或焊點 2 碰到藍線（\ref{s:j2}）}
+  \trow{5}{\foreach \f/\r in {1/1,3/6,6/2,5/4}{\fill[legoG,opacity=0.6] (\f,\r) rectangle (\f+1,\r+1);}}{\draw[ink,line width=1.4pt] (0,1.3)--(0.8,1.3); \draw[ink,line width=1.4pt] (0.8,1.3)--(1.0,1.6)--(1.2,1.0)--(1.4,1.6)--(1.6,1.0)--(1.8,1.6)--(2.0,1.3)--(2.8,1.3);
+    \node[font=\Large\bfseries] at (1.4,2.2) {10 kΩ}; \node[font=\large\bfseries] at (3.5,1.3) {3.3V};}{讀值亂跳：每條 C 線加 10 kΩ 接到 3.3V}
+  \trow{0}{\foreach \f/\r/\c in {0/0/legoR,1/0/legoB,2/0/legoG,5/0/legoP,3/1/legoY,6/1/legoB}{\fill[\c] (\f,\r) rectangle (\f+1,\r+1);}}{\begin{scope}[scale=0.6]\txs{t9,b0,b9}\end{scope}}{LED 亂閃：檢查準位轉換和 GND（\ref{s:txs}）}
+  \trow{-5}{\foreach \f in {0,...,7}{\fill[white,opacity={1-\f*0.11}] (\f,7) rectangle (\f+1,8);}}{\draw[legoR,line width=3pt] (0,0.6)--(2.6,0.6); \draw[legoR,line width=3pt] (0,2.2)--(2.6,2.2); \fill[legoR] (2.6,0.6) circle (0.15) (2.6,2.2) circle (0.15);}{後段偏暗：電源兩端都要接（\ref{s:power}）}
+\end{tikzpicture}}{故障排除}
+
+\panel{s:play}{}{\begin{tikzpicture}
+  % capture: lift the taken piece first, then put yours down
+  \begin{scope}[scale=0.55]
+    \foreach \f in {0,...,3}\foreach \r in {0,...,3}{\pgfmathparse{int(mod(\f+\r,2))}\ifnum\pgfmathresult=0 \fill[black!30] (\f,\r) rectangle (\f+1,\r+1);\fi}
+    \draw[ink,thick] (0,0) rectangle (4,4);
+  \end{scope}
+  \begin{scope}[shift={(0.82,1.8)},scale=0.32]\pawnshape\end{scope}
+  \begin{scope}[shift={(0.82,1.4)},scale=0.32]\end{scope}
+  \hand{0.82,2.95}{0} \draw[move] (-0.6,2.0)--(-0.6,3.6);
+  \node[call] at (-0.6,-0.6) {1};
+  \draw[move] (2.6,1.1)--(3.6,1.1);
+  \begin{scope}[shift={(4.4,0)}]
+    \begin{scope}[scale=0.55]
+      \foreach \f in {0,...,3}\foreach \r in {0,...,3}{\pgfmathparse{int(mod(\f+\r,2))}\ifnum\pgfmathresult=0 \fill[black!30] (\f,\r) rectangle (\f+1,\r+1);\fi}
+      \draw[ink,thick] (0,0) rectangle (4,4);
+    \end{scope}
+    \begin{scope}[shift={(0.82,1.8)},scale=0.32]\filldraw[fill=black!70,draw=ink] (-0.75,0)--(0.75,0)--(0.5,1.8)--(-0.5,1.8)--cycle; \filldraw[fill=black!70,draw=ink] (0,2.2) circle (0.5);\end{scope}
+    \draw[move] (0.82,4.2)--(0.82,2.8);
+    \node[call] at (-0.6,-0.6) {2}; \OK{2.6,3.0}
+  \end{scope}
+  % colour legend
+  \begin{scope}[shift={(9.6,3.4)}]
+    \foreach \c/\zh [count=\i from 0] in {legoB/拿起來,legoG/放這裡,legoG!35!black/可以走,diode/被將軍,legoR/放錯了}{
+      \filldraw[fill=\c,draw=ink] (0,-\i*0.95) rectangle (0.7,-\i*0.95-0.7);
+      \node[anchor=west,font=\Large] at (0.95,-\i*0.95-0.35) {\zh};}
+  \end{scope}
+\end{tikzpicture}}{吃子：先拿走被吃的子，再放自己的子}
+
+\end{document}

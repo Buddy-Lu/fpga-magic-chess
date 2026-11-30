@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 440" width="800" height="440">
+<!-- Open square frame 口: 29.5 x 29.5 cm outside, 1.5 cm high. Isometric, 10 px/cm.
+     Wall thickness drawn 0.6 cm so it is visible (assumed real wall: 0.1 cm, same sheet as the strips). -->
+<style>
+  text { font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif; fill: #111; font-size: 18px; }
+  .b  { font-weight: 700; font-size: 22px; }
+  .s  { font-size: 15px; }
+  .pc { fill: #fff; stroke: #111; stroke-width: 3; stroke-linejoin: round; }
+  .in { fill: #ddd; stroke: #111; stroke-width: 2; stroke-linejoin: round; }
+  .ld { fill: none; stroke: #555; stroke-width: 1.2; }
+</style>
+<rect width="800" height="440" fill="#fff"/>
+<text class="b" x="30" y="40">口 外框 29.5 × 29.5 × 1.5 cm</text>
+
+<!-- inside faces of the two back walls -->
+<polygon class="in" points="400,71 154.9,212.5 154.9,227.5 400,86"/>
+<polygon class="in" points="400,71 645.1,212.5 645.1,227.5 400,86"/>
+<!-- top rim (outer square minus inner square) -->
+<path class="pc" fill-rule="evenodd"
+      d="M400,65 L655.5,212.5 L400,360 L144.5,212.5 Z M400,71 L645.1,212.5 L400,354 L154.9,212.5 Z"/>
+<!-- outside faces of the two front walls -->
+<polygon class="pc" points="144.5,212.5 400,360 400,375 144.5,227.5"/>
+<polygon class="pc" points="400,360 655.5,212.5 655.5,227.5 400,375"/>
+
+<text class="b" x="215" y="330" transform="rotate(30 215 330)">29.5 cm</text>
+<text class="b" x="500" y="375" transform="rotate(-30 500 375)">29.5 cm</text>
+<text class="b" x="668" y="228">1.5 cm</text>
+<path class="ld" d="M520,141 L585,95"/>
+<text class="s" x="590" y="92">壁厚 0.1 cm（放大繪製）</text>
+</svg>
