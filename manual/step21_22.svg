@@ -1,0 +1,251 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+<!-- Animated explainer for manual_ikea steps 21 (open windows in the blue wire) and 22 (fix the wire end).
+     One 24 s loop: 0-14 s step 21, 14-24 s step 22. Open in a browser. -->
+<style>
+  text { font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif; fill: #111; }
+  .t  { font-size: 34px; font-weight: 700; }
+  .c  { font-size: 30px; font-weight: 700; text-anchor: middle; }
+  .s  { font-size: 22px; font-weight: 700; }
+  .a  { animation-duration: 24s; animation-iteration-count: infinite; animation-timing-function: linear; }
+
+  #sc21 { animation-name: sc21; }  @keyframes sc21 { 0%,58.3% {opacity:1} 58.4%,100% {opacity:0} }
+  #sc22 { animation-name: sc22; }  @keyframes sc22 { 0%,58.3% {opacity:0} 58.4%,100% {opacity:1} }
+  #top  { animation-name: top21; } @keyframes top21 { 0%,29.1% {opacity:1} 29.2%,100% {opacity:0} }
+  #zoom { animation-name: zoom21; } @keyframes zoom21 { 0%,29.1% {opacity:0} 29.2%,100% {opacity:1} }
+
+  #wire { animation-name: wirein; } @keyframes wirein { 0% {transform:translateX(-700px)} 8.3%,100% {transform:translateX(0)} }
+  #pen  { animation-name: pen; }
+  @keyframes pen { 0%,15% {opacity:0; transform:translate(540px,120px)} 16.6% {opacity:1; transform:translate(540px,120px)}
+                   18.7%,20.8% {opacity:1; transform:translate(520px,186px)} 23%,26% {opacity:1; transform:translate(819px,186px)}
+                   27%,100% {opacity:0; transform:translate(819px,186px)} }
+  #m1 { animation-name: m1; } @keyframes m1 { 0%,19.5% {opacity:0} 20%,100% {opacity:1} }
+  #m2 { animation-name: m2; } @keyframes m2 { 0%,23.5% {opacity:0} 24%,100% {opacity:1} }
+
+  #strip { animation-name: strip; }
+  @keyframes strip { 0%,29.2% {opacity:0; transform:translate(460px,270px)} 30%,35% {opacity:1; transform:translate(460px,270px)}
+                     36.5%,41% {opacity:1; transform:translate(500px,270px)} 42%,100% {opacity:0; transform:translate(500px,270px)} }
+  #r1 { animation-name: r1; } @keyframes r1 { 0%,32.5% {opacity:0} 33%,100% {opacity:1} }
+  #r2 { animation-name: r2; } @keyframes r2 { 0%,38.5% {opacity:0} 39%,100% {opacity:1} }
+  #knife { animation-name: knife; }
+  @keyframes knife { 0%,43% {opacity:0; transform:translate(462px,250px)} 43.7% {opacity:1; transform:translate(462px,250px)}
+                     48% {opacity:1; transform:translate(498px,250px)} 49%,100% {opacity:0; transform:translate(498px,250px)} }
+  #slit { animation-name: slit; stroke-dasharray: 100; }
+  @keyframes slit { 0%,44% {stroke-dashoffset:100} 48%,100% {stroke-dashoffset:0} }
+  #piece { animation-name: piece; }
+  @keyframes piece { 0%,50% {opacity:1; transform:translate(0,0)} 54% {opacity:1; transform:translate(0,-110px)}
+                     56%,100% {opacity:0; transform:translate(0,-110px)} }
+
+  #thread { animation-name: thread; stroke-dasharray: 1000; }
+  @keyframes thread { 0%,66.6% {stroke-dashoffset:1000} 70% {stroke-dashoffset:754} 83.3% {stroke-dashoffset:553}
+                      87% {stroke-dashoffset:288} 91.6% {stroke-dashoffset:0} 100% {stroke-dashoffset:0} }
+  #inA   { animation-name: inA; }   @keyframes inA   { 0%,66.6% {opacity:0} 66.7%,100% {opacity:1} }
+  #under { animation-name: under; } @keyframes under { 0%,74.9% {opacity:0} 75%,100% {opacity:1} }
+  #outB  { animation-name: outB; }  @keyframes outB  { 0%,83.2% {opacity:0} 83.3%,100% {opacity:1} }
+  #flat  { animation-name: flat; }  @keyframes flat  { 0%,87% {opacity:0} 87.5%,100% {opacity:1} }
+  #press { animation-name: press; }
+  @keyframes press { 0%,91.6% {opacity:0; transform:translateY(-30px)} 92.5% {opacity:1; transform:translateY(-30px)} 96%,100% {opacity:1; transform:translateY(0)} }
+
+  .k1 { animation-name: k1; } @keyframes k1 { 0%,16% {opacity:1} 16.6%,100% {opacity:0} }
+  .k2 { animation-name: k2; } @keyframes k2 { 0%,16.5% {opacity:0} 16.6%,29.1% {opacity:1} 29.2%,100% {opacity:0} }
+  .k3 { animation-name: k3; } @keyframes k3 { 0%,29.1% {opacity:0} 29.2%,43.6% {opacity:1} 43.7%,100% {opacity:0} }
+  .k4 { animation-name: k4; } @keyframes k4 { 0%,43.6% {opacity:0} 43.7%,54.1% {opacity:1} 54.2%,100% {opacity:0} }
+  .k5 { animation-name: k5; } @keyframes k5 { 0%,54.1% {opacity:0} 54.2%,58.3% {opacity:1} 58.4%,100% {opacity:0} }
+  .k6  { animation-name: k6; }  @keyframes k6  { 0%,58.3% {opacity:0} 58.4%,66.6% {opacity:1} 66.7%,100% {opacity:0} }
+  .k7  { animation-name: k7; }  @keyframes k7  { 0%,66.6% {opacity:0} 66.7%,74.9% {opacity:1} 75%,100% {opacity:0} }
+  .k8  { animation-name: k8; }  @keyframes k8  { 0%,74.9% {opacity:0} 75%,83.2% {opacity:1} 83.3%,100% {opacity:0} }
+  .k9  { animation-name: k9; }  @keyframes k9  { 0%,83.2% {opacity:0} 83.3%,91.5% {opacity:1} 91.6%,100% {opacity:0} }
+  .k10 { animation-name: k10; } @keyframes k10 { 0%,91.5% {opacity:0} 91.6%,100% {opacity:1} }
+</style>
+
+<rect width="960" height="540" fill="#ffffff"/>
+
+<!-- ============================ STEP 21 ============================ -->
+<g id="sc21" class="a">
+  <circle cx="52" cy="48" r="30" fill="#FFD600" stroke="#111" stroke-width="3"/>
+  <text x="52" y="60" class="t" text-anchor="middle">21</text>
+  <text x="100" y="60" class="t">藍線開窗</text>
+  <g transform="translate(760,22)">
+    <rect width="170" height="54" rx="10" fill="#fff" stroke="#111" stroke-width="3"/>
+    <rect x="12" y="12" width="44" height="30" fill="#c8e6d2" stroke="#111" stroke-width="2"/>
+    <g fill="#D9903F"><circle cx="22" cy="20" r="4"/><circle cx="34" cy="20" r="4"/><circle cx="46" cy="20" r="4"/>
+      <circle cx="22" cy="34" r="4"/><circle cx="34" cy="34" r="4"/><circle cx="46" cy="34" r="4"/></g>
+    <text x="68" y="38" class="s" style="font-size:26px">背面</text>
+  </g>
+
+  <!-- top view of the back: copper pads, two diode legs, blue wire slides in -->
+  <g id="top" class="a">
+    <!-- where: whole back of the board, 8 blue rows, row 1 is the one being worked on -->
+    <g transform="translate(30,110)">
+      <rect width="240" height="224" fill="#c8e6d2" stroke="#111" stroke-width="2"/>
+      <g stroke="#999" stroke-width="1" stroke-dasharray="4 3"><line x1="30" y1="0" x2="30" y2="224"/><line x1="0" y1="28" x2="240" y2="28"/><line x1="60" y1="0" x2="60" y2="224"/><line x1="0" y1="56" x2="240" y2="56"/><line x1="90" y1="0" x2="90" y2="224"/><line x1="0" y1="84" x2="240" y2="84"/><line x1="120" y1="0" x2="120" y2="224"/><line x1="0" y1="112" x2="240" y2="112"/><line x1="150" y1="0" x2="150" y2="224"/><line x1="0" y1="140" x2="240" y2="140"/><line x1="180" y1="0" x2="180" y2="224"/><line x1="0" y1="168" x2="240" y2="168"/><line x1="210" y1="0" x2="210" y2="224"/><line x1="0" y1="196" x2="240" y2="196"/></g>
+      <g stroke="#3D5AFE" stroke-width="2" stroke-dasharray="6 4" opacity="0.6"><line x1="0" y1="42" x2="240" y2="42"/><line x1="0" y1="70" x2="240" y2="70"/><line x1="0" y1="98" x2="240" y2="98"/><line x1="0" y1="126" x2="240" y2="126"/><line x1="0" y1="154" x2="240" y2="154"/><line x1="0" y1="182" x2="240" y2="182"/><line x1="0" y1="210" x2="240" y2="210"/></g>
+      <line x1="0" y1="14" x2="240" y2="14" stroke="#3D5AFE" stroke-width="5"/>
+      <rect x="2" y="2" width="70" height="26" fill="none" stroke="#E53935" stroke-width="3"/>
+      <text x="120" y="256" class="s" text-anchor="middle">8 條藍線，每條都要做</text>
+      <text x="252" y="20" class="s" style="font-size:18px">第 1 條</text>
+    </g>
+    <line x1="102" y1="112" x2="300" y2="168" stroke="#E53935" stroke-width="2" stroke-dasharray="6 4"/>
+    <line x1="102" y1="138" x2="300" y2="300" stroke="#E53935" stroke-width="2" stroke-dasharray="6 4"/>
+
+    <!-- zoom: first two squares of row 1, back side -->
+    <rect x="300" y="168" width="640" height="132" fill="#c8e6d2" stroke="#E53935" stroke-width="3"/>
+    <g fill="#D9903F"><circle cx="336" cy="200" r="9"/><circle cx="359" cy="200" r="9"/><circle cx="382" cy="200" r="9"/><circle cx="405" cy="200" r="9"/><circle cx="428" cy="200" r="9"/><circle cx="451" cy="200" r="9"/><circle cx="474" cy="200" r="9"/><circle cx="497" cy="200" r="9"/><circle cx="520" cy="200" r="9"/><circle cx="543" cy="200" r="9"/><circle cx="566" cy="200" r="9"/><circle cx="589" cy="200" r="9"/><circle cx="612" cy="200" r="9"/><circle cx="635" cy="200" r="9"/><circle cx="658" cy="200" r="9"/><circle cx="681" cy="200" r="9"/><circle cx="704" cy="200" r="9"/><circle cx="727" cy="200" r="9"/><circle cx="750" cy="200" r="9"/><circle cx="773" cy="200" r="9"/><circle cx="796" cy="200" r="9"/><circle cx="819" cy="200" r="9"/><circle cx="842" cy="200" r="9"/><circle cx="865" cy="200" r="9"/><circle cx="888" cy="200" r="9"/><circle cx="911" cy="200" r="9"/><circle cx="336" cy="240" r="9"/><circle cx="359" cy="240" r="9"/><circle cx="382" cy="240" r="9"/><circle cx="405" cy="240" r="9"/><circle cx="428" cy="240" r="9"/><circle cx="451" cy="240" r="9"/><circle cx="474" cy="240" r="9"/><circle cx="497" cy="240" r="9"/><circle cx="520" cy="240" r="9"/><circle cx="543" cy="240" r="9"/><circle cx="566" cy="240" r="9"/><circle cx="589" cy="240" r="9"/><circle cx="612" cy="240" r="9"/><circle cx="635" cy="240" r="9"/><circle cx="658" cy="240" r="9"/><circle cx="681" cy="240" r="9"/><circle cx="704" cy="240" r="9"/><circle cx="727" cy="240" r="9"/><circle cx="750" cy="240" r="9"/><circle cx="773" cy="240" r="9"/><circle cx="796" cy="240" r="9"/><circle cx="819" cy="240" r="9"/><circle cx="842" cy="240" r="9"/><circle cx="865" cy="240" r="9"/><circle cx="888" cy="240" r="9"/><circle cx="911" cy="240" r="9"/><circle cx="336" cy="280" r="9"/><circle cx="359" cy="280" r="9"/><circle cx="382" cy="280" r="9"/><circle cx="405" cy="280" r="9"/><circle cx="428" cy="280" r="9"/><circle cx="451" cy="280" r="9"/><circle cx="474" cy="280" r="9"/><circle cx="497" cy="280" r="9"/><circle cx="520" cy="280" r="9"/><circle cx="543" cy="280" r="9"/><circle cx="566" cy="280" r="9"/><circle cx="589" cy="280" r="9"/><circle cx="612" cy="280" r="9"/><circle cx="635" cy="280" r="9"/><circle cx="658" cy="280" r="9"/><circle cx="681" cy="280" r="9"/><circle cx="704" cy="280" r="9"/><circle cx="727" cy="280" r="9"/><circle cx="750" cy="280" r="9"/><circle cx="773" cy="280" r="9"/><circle cx="796" cy="280" r="9"/><circle cx="819" cy="280" r="9"/><circle cx="842" cy="280" r="9"/><circle cx="865" cy="280" r="9"/><circle cx="888" cy="280" r="9"/><circle cx="911" cy="280" r="9"/></g>
+    <line x1="623" y1="160" x2="623" y2="310" stroke="#111" stroke-width="2" stroke-dasharray="8 5"/>
+    <text x="474" y="160" class="s" text-anchor="middle" style="font-size:20px">第 1 格</text>
+    <text x="773" y="160" class="s" text-anchor="middle" style="font-size:20px">第 2 格</text>
+    <text x="948" y="246" class="s" style="font-size:24px">…</text>
+    <!-- one diode leg per square -->
+    <circle cx="520" cy="240" r="9" fill="#777" stroke="#111" stroke-width="2"/>
+    <circle cx="819" cy="240" r="9" fill="#777" stroke="#111" stroke-width="2"/>
+    <line x1="520" y1="249" x2="520" y2="330" stroke="#E53935" stroke-width="2"/>
+    <line x1="819" y1="249" x2="819" y2="330" stroke="#E53935" stroke-width="2"/>
+    <text x="520" y="354" class="s" text-anchor="middle" style="fill:#E53935">二極體黑環那隻腳</text>
+    <text x="819" y="354" class="s" text-anchor="middle" style="fill:#E53935">二極體黑環那隻腳</text>
+    <!-- blue wire on the hole row right next to the legs -->
+    <g id="wire" class="a"><rect x="290" y="194" width="660" height="12" rx="6" fill="#3D5AFE" stroke="#111" stroke-width="1.5"/></g>
+    <line id="m1" class="a" x1="520" y1="184" x2="520" y2="216" stroke="#111" stroke-width="5"/>
+    <line id="m2" class="a" x1="819" y1="184" x2="819" y2="216" stroke="#111" stroke-width="5"/>
+    <g id="pen" class="a">
+      <g transform="rotate(-55)">
+        <polygon points="0,0 14,-5 14,5" fill="#111"/>
+        <rect x="14" y="-8" width="120" height="16" rx="3" fill="#8C9EFF" stroke="#111" stroke-width="2"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- zoom on one mark -->
+  <g id="zoom" class="a">
+    <!-- which wire, which mark: the marked wire taken off the board, mark 1 circled -->
+    <rect x="180" y="89" width="600" height="12" rx="6" fill="#3D5AFE" stroke="#111" stroke-width="1.5"/>
+    <line x1="217" y1="82" x2="217" y2="108" stroke="#111" stroke-width="4"/>
+    <line x1="292" y1="82" x2="292" y2="108" stroke="#111" stroke-width="4"/>
+    <line x1="367" y1="82" x2="367" y2="108" stroke="#111" stroke-width="4"/>
+    <line x1="442" y1="82" x2="442" y2="108" stroke="#111" stroke-width="4"/>
+    <line x1="517" y1="82" x2="517" y2="108" stroke="#111" stroke-width="4"/>
+    <line x1="592" y1="82" x2="592" y2="108" stroke="#111" stroke-width="4"/>
+    <line x1="667" y1="82" x2="667" y2="108" stroke="#111" stroke-width="4"/>
+    <line x1="742" y1="82" x2="742" y2="108" stroke="#111" stroke-width="4"/>
+    <circle cx="217" cy="95" r="18" fill="none" stroke="#E53935" stroke-width="3"/>
+    <text x="170" y="103" class="s" text-anchor="end">第 1 條</text>
+    <text x="217" y="140" class="s" text-anchor="middle" style="fill:#E53935;font-size:20px">第 1 個記號</text>
+    <line x1="207" y1="148" x2="455" y2="246" stroke="#E53935" stroke-width="2" stroke-dasharray="6 4"/>
+    <line x1="227" y1="148" x2="505" y2="246" stroke="#E53935" stroke-width="2" stroke-dasharray="6 4"/>
+    <rect x="455" y="256" width="50" height="28" fill="#B87333"/>
+    <rect x="180" y="250" width="280" height="40" rx="20" fill="#3D5AFE" stroke="#111" stroke-width="2"/>
+    <rect x="500" y="250" width="280" height="40" rx="20" fill="#3D5AFE" stroke="#111" stroke-width="2"/>
+    <g id="piece" class="a">
+      <rect x="458" y="250" width="44" height="40" fill="#3D5AFE" stroke="#111" stroke-width="2"/>
+      <line x1="480" y1="244" x2="480" y2="296" stroke="#111" stroke-width="5"/>
+    </g>
+    <line id="r1" class="a" x1="460" y1="246" x2="460" y2="294" stroke="#fff" stroke-width="4"/>
+    <line id="r2" class="a" x1="500" y1="246" x2="500" y2="294" stroke="#fff" stroke-width="4"/>
+    <line id="slit" class="a" x1="462" y1="256" x2="498" y2="256" stroke="#111" stroke-width="3" pathLength="100"/>
+    <g id="r2dim" class="a" style="animation-name:r2">
+      <line x1="460" y1="320" x2="500" y2="320" stroke="#111" stroke-width="2"/>
+      <polygon points="460,320 470,315 470,325" fill="#111"/><polygon points="500,320 490,315 490,325" fill="#111"/>
+      <text x="480" y="352" class="s" text-anchor="middle">4 mm</text>
+    </g>
+    <!-- wire stripper jaws, centred on the wire at its origin -->
+    <g id="strip" class="a">
+      <polygon points="-10,-110 10,-110 3,-24 -3,-24" fill="#999" stroke="#111" stroke-width="2"/>
+      <polygon points="-10,110 10,110 3,24 -3,24" fill="#999" stroke="#111" stroke-width="2"/>
+      <rect x="-14" y="-150" width="28" height="40" rx="8" fill="#3D5AFE" stroke="#111" stroke-width="2"/>
+      <rect x="-14" y="110" width="28" height="40" rx="8" fill="#3D5AFE" stroke="#111" stroke-width="2"/>
+    </g>
+    <!-- craft knife, blade tip at its origin -->
+    <g id="knife" class="a">
+      <g transform="rotate(-60)">
+        <polygon points="0,0 26,-9 26,5" fill="#ddd" stroke="#111" stroke-width="2"/>
+        <rect x="26" y="-10" width="110" height="20" rx="4" fill="#FFD600" stroke="#111" stroke-width="2"/>
+      </g>
+    </g>
+  </g>
+
+  <text class="c a k1" x="480" y="470">第 1 條藍線放在第 1 排，緊貼每格二極體黑環那隻腳</text>
+  <text class="c a k2" x="480" y="470">每格一隻腳，對著腳在藍線上畫記號，一條線 8 個</text>
+  <text class="c a k3" x="480" y="470">藍線拿起來，剝線鉗在第 1 個記號左右各夾一圈</text>
+  <text class="c a k4" x="480" y="470">美工刀把中間這一小段劃開，剝掉</text>
+  <text class="c a k5" x="480" y="470">8 個記號都做完再換下一條，共 64 個窗</text>
+</g>
+
+<!-- ============================ STEP 22 ============================ -->
+<g id="sc22" class="a">
+  <circle cx="52" cy="48" r="30" fill="#FFD600" stroke="#111" stroke-width="3"/>
+  <text x="52" y="60" class="t" text-anchor="middle">22</text>
+  <text x="100" y="60" class="t">固定線頭</text>
+  <g transform="translate(760,22)">
+    <rect width="170" height="54" rx="10" fill="#fff" stroke="#111" stroke-width="3"/>
+    <rect x="12" y="12" width="44" height="30" fill="#c8e6d2" stroke="#111" stroke-width="2"/>
+    <g fill="#D9903F"><circle cx="22" cy="20" r="4"/><circle cx="34" cy="20" r="4"/><circle cx="46" cy="20" r="4"/>
+      <circle cx="22" cy="34" r="4"/><circle cx="34" cy="34" r="4"/><circle cx="46" cy="34" r="4"/></g>
+    <text x="68" y="38" class="s" style="font-size:26px">背面</text>
+  </g>
+
+  <!-- where on the board: whole back, red dots = wire starts, circle = the zoom -->
+  <g transform="translate(40,95)">
+    <rect width="220" height="200" fill="#c8e6d2" stroke="#111" stroke-width="2"/>
+    <g stroke="#888" stroke-width="3"><line x1="40" y1="0" x2="40" y2="192"/><line x1="80" y1="0" x2="80" y2="192"/><line x1="120" y1="0" x2="120" y2="192"/><line x1="160" y1="0" x2="160" y2="192"/><line x1="200" y1="0" x2="200" y2="192"/></g>
+    <g stroke="#3D5AFE" stroke-width="3"><line x1="8" y1="30" x2="220" y2="30"/><line x1="8" y1="80" x2="220" y2="80"/><line x1="8" y1="130" x2="220" y2="130"/></g>
+    <g fill="#E53935"><circle cx="40" cy="192" r="6"/><circle cx="80" cy="192" r="6"/><circle cx="120" cy="192" r="6"/><circle cx="160" cy="192" r="6"/><circle cx="200" cy="192" r="6"/>
+      <circle cx="8" cy="30" r="6"/><circle cx="8" cy="80" r="6"/><circle cx="8" cy="130" r="6"/></g>
+    <circle cx="80" cy="186" r="20" fill="none" stroke="#E53935" stroke-width="3"/>
+    <text x="110" y="232" class="s" text-anchor="middle">紅點都要做，共 16 個</text>
+  </g>
+  <line x1="138" y1="281" x2="340" y2="400" stroke="#E53935" stroke-width="2" stroke-dasharray="6 4"/>
+  <line x1="138" y1="261" x2="340" y2="110" stroke="#E53935" stroke-width="2" stroke-dasharray="6 4"/>
+
+  <!-- zoom: the board edge, copper pads, the red wire coming down one column -->
+  <rect x="340" y="110" width="380" height="290" fill="#c8e6d2" stroke="#E53935" stroke-width="3"/>
+  <line x1="340" y1="400" x2="720" y2="400" stroke="#111" stroke-width="6"/>
+  <text x="730" y="406" class="s">板邊</text>
+  <g fill="#D9903F"><circle cx="380" cy="150" r="15"/><circle cx="430" cy="150" r="15"/><circle cx="480" cy="150" r="15"/><circle cx="530" cy="150" r="15"/><circle cx="580" cy="150" r="15"/><circle cx="630" cy="150" r="15"/><circle cx="680" cy="150" r="15"/><circle cx="380" cy="200" r="15"/><circle cx="430" cy="200" r="15"/><circle cx="480" cy="200" r="15"/><circle cx="530" cy="200" r="15"/><circle cx="580" cy="200" r="15"/><circle cx="630" cy="200" r="15"/><circle cx="680" cy="200" r="15"/><circle cx="380" cy="250" r="15"/><circle cx="430" cy="250" r="15"/><circle cx="480" cy="250" r="15"/><circle cx="530" cy="250" r="15"/><circle cx="580" cy="250" r="15"/><circle cx="630" cy="250" r="15"/><circle cx="680" cy="250" r="15"/><circle cx="380" cy="300" r="15"/><circle cx="430" cy="300" r="15"/><circle cx="480" cy="300" r="15"/><circle cx="530" cy="300" r="15"/><circle cx="580" cy="300" r="15"/><circle cx="630" cy="300" r="15"/><circle cx="680" cy="300" r="15"/><circle cx="380" cy="350" r="15"/><circle cx="430" cy="350" r="15"/><circle cx="480" cy="350" r="15"/><circle cx="530" cy="350" r="15"/><circle cx="580" cy="350" r="15"/><circle cx="630" cy="350" r="15"/><circle cx="680" cy="350" r="15"/></g>
+  <g fill="#fff"><circle cx="380" cy="150" r="5"/><circle cx="430" cy="150" r="5"/><circle cx="480" cy="150" r="5"/><circle cx="530" cy="150" r="5"/><circle cx="580" cy="150" r="5"/><circle cx="630" cy="150" r="5"/><circle cx="680" cy="150" r="5"/><circle cx="380" cy="200" r="5"/><circle cx="430" cy="200" r="5"/><circle cx="480" cy="200" r="5"/><circle cx="530" cy="200" r="5"/><circle cx="580" cy="200" r="5"/><circle cx="630" cy="200" r="5"/><circle cx="680" cy="200" r="5"/><circle cx="380" cy="250" r="5"/><circle cx="430" cy="250" r="5"/><circle cx="480" cy="250" r="5"/><circle cx="530" cy="250" r="5"/><circle cx="580" cy="250" r="5"/><circle cx="630" cy="250" r="5"/><circle cx="680" cy="250" r="5"/><circle cx="380" cy="300" r="5"/><circle cx="430" cy="300" r="5"/><circle cx="480" cy="300" r="5"/><circle cx="530" cy="300" r="5"/><circle cx="580" cy="300" r="5"/><circle cx="630" cy="300" r="5"/><circle cx="680" cy="300" r="5"/><circle cx="380" cy="350" r="5"/><circle cx="430" cy="350" r="5"/><circle cx="480" cy="350" r="5"/><circle cx="530" cy="350" r="5"/><circle cx="580" cy="350" r="5"/><circle cx="630" cy="350" r="5"/><circle cx="680" cy="350" r="5"/></g>
+  <circle cx="480" cy="300" r="21" fill="none" stroke="#FFB300" stroke-width="5"/>
+  <circle cx="480" cy="350" r="21" fill="none" stroke="#FFB300" stroke-width="5"/>
+  <text x="440" y="312" class="t" text-anchor="end" style="fill:#E65100">A</text>
+  <text x="440" y="362" class="t" text-anchor="end" style="fill:#E65100">B</text>
+  <line x1="480" y1="100" x2="480" y2="282" stroke="#888" stroke-width="9" stroke-linecap="round"/>
+  <!-- end pushed into A -->
+  <g id="inA" class="a">
+    <line x1="480" y1="282" x2="480" y2="300" stroke="#888" stroke-width="9"/>
+    <circle cx="480" cy="300" r="11" fill="#555" stroke="#111" stroke-width="2"/>
+    <line x1="473" y1="293" x2="487" y2="307" stroke="#fff" stroke-width="3"/><line x1="487" y1="293" x2="473" y2="307" stroke="#fff" stroke-width="3"/>
+  </g>
+  <!-- runs on the other side from A to B -->
+  <g id="under" class="a">
+    <line x1="494" y1="306" x2="494" y2="344" stroke="#555" stroke-width="5" stroke-dasharray="7 5"/>
+    <text x="512" y="332" class="s" style="font-size:20px;fill:#555">另一面</text>
+  </g>
+  <!-- comes back up through B -->
+  <g id="outB" class="a">
+    <circle cx="480" cy="350" r="11" fill="#888" stroke="#111" stroke-width="2"/>
+    <circle cx="480" cy="350" r="4" fill="#111"/>
+  </g>
+  <!-- end bent flat -->
+  <g id="flat" class="a"><line x1="480" y1="350" x2="590" y2="350" stroke="#888" stroke-width="9" stroke-linecap="round"/></g>
+  <g id="press" class="a">
+    <line x1="560" y1="270" x2="560" y2="322" stroke="#111" stroke-width="5"/>
+    <polygon points="560,336 548,312 572,312" fill="#111"/>
+  </g>
+
+  <!-- the same thing seen from the side -->
+  <g transform="translate(-130,170) scale(0.62)">
+    <rect x="250" y="300" width="400" height="30" fill="#A7D7B8" stroke="#111" stroke-width="2"/>
+    <rect x="250" y="294" width="400" height="6" fill="#D9903F"/>
+    <rect x="294" y="292" width="12" height="40" fill="#fff"/>
+    <rect x="334" y="292" width="12" height="40" fill="#fff"/>
+    <text x="300" y="440" class="t" text-anchor="middle" style="fill:#E65100">A</text>
+    <text x="340" y="440" class="t" text-anchor="middle" style="fill:#E65100">B</text>
+    <text x="660" y="300" class="s" style="font-size:30px;fill:#777">側面看</text>
+    <path d="M620,286 L300,286" fill="none" stroke="#888" stroke-width="8" stroke-linecap="round"/>
+    <path id="thread" class="a" d="M300,286 L300,362 A20,20 0 0 0 340,362 L340,280 L420,280" pathLength="1000"
+          fill="none" stroke="#888" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <text class="c a k6"  x="480" y="490">紅線沿著孔排放好，線頭停在板邊最後兩個孔 A、B 前面</text>
+  <text class="c a k7"  x="480" y="490">線頭從 A 孔插下去，穿到板子另一面</text>
+  <text class="c a k8"  x="480" y="490">在另一面往板邊走，到 B 孔下面</text>
+  <text class="c a k9"  x="480" y="490">從 B 孔穿回來</text>
+  <text class="c a k10" x="480" y="490">拉緊，把露出來的線頭壓平，線就固定了</text>
+</g>
+</svg>

@@ -1,9 +1,12 @@
-# course paperwork with names, and the separate promo site (own repo)
+# course paperwork (names, purchase list, demo video script), and the separate promo site (own repo)
 FPGA專題提案.pdf
+proposal/
+video/
 site/
 
 # build products
 vivado/build/
+vivado/ipcache/
 vivado/log/
 tb/build/
 *.exe
@@ -21,11 +24,17 @@ manual/*.log
 manual/*.out
 manual/*.synctex.gz
 
-# reports carry the build machine's host name and paths; regenerate with build.tcl
+# reports and build logs carry the build machine's host name and paths; regenerate with build.tcl
 vivado/out/*.rpt
+vivado/out/*.log
 
 # 24 MB font, copy NotoSerifCJKtc-Regular.otf here to rebuild the manual
 manual/fonts/
+sw/c/match
+sw/c/uci
 
-# Vivado session logs written to the directory it was started from
+# Vivado session logs and strays written to the directory it was started from
 vivado*.log
+retry_open_fs.log
+NA/
+vivado/boards/

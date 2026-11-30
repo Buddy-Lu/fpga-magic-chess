@@ -18,10 +18,10 @@ The PYNQ-Z2 runs the bitstream (PYNQ v2.5 image); the physical board is not buil
 | C engine (`sw/c`) | 22 perft counts match the published values (start position to depth 5, Kiwipete to depth 4, three more positions) |
 | RTL search (`rtl/search.sv`) | In simulation: 17 perft counts match; 9 alpha-beta runs give the same score, best move and node count as the C engine |
 | Reed scanner, LED driver, AXI wrapper | Pass their testbenches (debounce, no ghosting, WS2812B pulse widths inside the datasheet window, register access) |
-| Bitstream | Builds for xc7z020clg400-1 at 50 MHz with the 720p HDMI output, worst slack +1.9 ns, 32 % of LUTs. Loaded on a PYNQ-Z2: 7 perft counts and 9 alpha-beta runs (start position, Kiwipete) give the same result as the C engine on the ARM core |
-| Game logic (`sw/pynq/game.py`) | Tested on a PC against a simulated board (6 full games, move recognition, root search equals full search) |
+| Bitstream | With the upgraded search (TT, killers, null move, LMR): builds for xc7z020clg400-1 at 25 MHz (the search's move-generation path is about 28 ns) with the 720p HDMI output fed from its own 50 MHz clock, worst slack +1.73 ns, 45 % of LUTs, in 11 minutes. **Not yet loaded on the board.** The earlier 50 MHz bitstream (plain alpha-beta) was: 7 perft counts and 9 alpha-beta runs gave the same result as the C engine on the ARM core |
+| Game logic (`sw/pynq/game.py`), lobby (`lobby.py`) | Tested on a PC against a simulated board: 6 human-side games, move recognition, root search equals full search, levels, draw rules, 3 engine vs engine games, saved records and stats, the lobby menu keys, scripted USB mouse / keyboard moves, menu clicks and the promotion picker. `lobby.py` and `usb_input.py` have **not run on the board** |
 | `chess_hw.py` (MMIO), `bringup.py` | `chess_hw.py` search path runs on the board. Reed and LED access and `bringup.py` are **not run** (nothing is wired to the pins yet) |
-| HDMI screen (`sw/pynq/hdmi.py`) | `test_game.py` renders every state of two simulated games, on a PC and on the board (Pillow 5.1). On the board a frame takes about 0.15 s to draw. Shown correctly on a monitor through the stock base overlay and through our own VDMA chain, across repeated runs (writing a frame takes about 0.5 s) |
+| HDMI screen (`sw/pynq/hdmi.py`) | The earlier yellow status screen was shown correctly on a monitor (a frame took about 0.15 s to draw and 0.5 s to write). The current dark screen with player bars, move list and lobby, and the piece slides, selection marks and mouse pointer, are rendered and checked on a PC only; these write into the displayed frame and are **not yet seen on the board** |
 | HDMI output in the block design | `vivado/build.tcl`: clk_wiz (74.25 MHz pixel clock, 100 MHz for the VDMA side), AXI VDMA, video timing controller (fixed 720p), AXI4-Stream to video out with an asynchronous FIFO, Digilent rgb2dvi (`vivado/ip/digilent`, MIT), and a GPIO with the bridge's locked / underflow / overflow flags |
 | Physical board | Not built. All dimensions in the manual are assumptions |
 
@@ -33,18 +33,24 @@ writes that load a position.
 ## Layout
 
 ```
-rtl/      chess_pkg.sv   bitboard rules as combinational functions (attacks, targets, make)
-          eval.sv        material + piece-square tables, 2-stage adder tree
-          search.sv      perft / alpha-beta state machine with its own stack
+rtl/      chess_pkg.sv   bitboard rules as combinational functions (attacks, targets, make, hash)
+          eval.sv        material, piece-square tables, pawn structure, rooks, king by phase; 2 stages
+          search.sv      perft / alpha-beta + quiescence state machine: TT in BRAM, killers,
+                         null move, LMR, 32-frame stack in LUT RAM
           reed_scan.sv   8x8 matrix scanner with debounce
           ws2812.sv      LED strip driver
           chess_axi.sv   AXI4-Lite wrapper (register map at the top of the file)
           magic_chess.v  Verilog top for the block design
           pst_pkg.sv     generated from the C tables
+          zob_pkg.sv     Zobrist keys, generated from the C engine
 tb/       testbenches, run.ps1, vectors.svh (generated from the C engine)
 sw/c/     engine.c (baseline + golden model + rules library), test.c
+          match.c, match.sh  configuration A vs B games for the Elo of each feature
+          uci.c          UCI front end (games against Stockfish with fastchess)
 sw/pynq/  engine.py (ctypes), chess_hw.py, game.py, hdmi.py, bringup.py, test_game.py,
           play_keyboard.py (a game against the PL with typed moves, for before the board is built)
+          lobby.py (levels, FPGA vs FPGA, saved games and stats), pieces/ (cburnett piece images)
+          usb_input.py (USB keyboard and mouse on the PYNQ), effects.py (move labels, LED shows)
 vivado/   build.tcl, pynq_z2.xdc, out/ (bitstream + hwh; reports are written here by the build)
 manual/   hardware build manual (manual.pdf, LaTeX source)
 ```
@@ -62,10 +68,11 @@ pwsh tb/run.ps1
 cd sw/c && gcc -O2 -shared -fPIC engine.c -o libengine.so
 cd ../pynq && python test_game.py
 
-# bitstream (about 20 minutes); arguments: bit|synth, clock in MHz, LEDs per square.
+# bitstream (about 11 minutes); arguments: bit|synth, clock in MHz (default 25), LEDs per square.
 # Vivado 2022.1 crashes (TclStackFree) when the checkout path has non-ASCII characters: build from a plain path.
-# Needs the PYNQ-Z2 board files in Vivado (the PS must match the board, or the PL clock is wrong).
-vivado -mode batch -source vivado/build.tcl -tclargs bit 50 1
+# Needs the PYNQ-Z2 board files (the PS must match the board, or the PL clock is wrong): either installed in
+# Vivado, or boards/TUL/pynq-z2 from github.com/Xilinx/XilinxBoardStore copied to vivado/boards/.
+vivado -mode batch -source vivado/build.tcl -tclargs bit 25 1
 ```
 
 `make gen` in `sw/c` regenerates `rtl/pst_pkg.sv` and `tb/vectors.svh`. The C engine is
@@ -77,12 +84,53 @@ match.
 1. Build the hardware with `manual/manual.pdf`.
 2. Copy `vivado/out/magic_chess.bit`, `magic_chess.hwh` and `sw/` to the PYNQ; `make -C sw/c libengine.so`.
 3. `python3 sw/pynq/bringup.py` checks the ID register, walks the LEDs and shows the reeds.
-4. From `sw/pynq`, as root: `hw = ChessHW("magic_chess.bit"); Game(hw, show=HdmiOut(hw.ol)).play()`
-   (`HdmiOut` is in `hdmi.py`; leave `show` out to play without a screen).
-   Without the physical board: `sudo python3 play_keyboard.py [white|black] [max depth]`.
+4. From `sw/pynq`: `sudo python3 lobby.py`, then **Play on board**: pick your colour and the FPGA's
+   level, set up the pieces, and play on the physical board (reeds read the moves, LEDs guide, HDMI shows
+   the game). The same menu has the typed-move game (no board needed) and FPGA vs FPGA; see below.
+   Without the lobby, as root: `hw = ChessHW("magic_chess.bit"); Game(hw, show=HdmiOut(hw.ol)).play()`,
+   or the single typed game `sudo python3 play_keyboard.py [white|black] [max depth]`.
 
 Wiring that turns out mirrored is fixed with the switches at the top of
 `sw/pynq/chess_hw.py`, not by resoldering.
+
+## Lobby and levels
+
+`lobby.py` runs in the serial or SSH terminal and shows itself on HDMI: up / down (or w / s), Enter,
+q to go back, 1-9 to pick. Every finished game is appended to `games.jsonl` next to the bitstream;
+the lobby shows the totals, your wins / draws / losses against each level and the last games.
+
+A USB keyboard and mouse plugged into the PYNQ work as well (`usb_input.py`, read from `/dev/input`;
+the board has one USB host port, so use a hub or a wireless set with one receiver). Menus: arrows,
+Enter, Esc, or click an item, wheel, right click for back. In the screen game, drag a piece, or click it and
+then its square, or move the white frame with the arrows and press Enter twice; legal squares show dots (rings on
+captures). A promotion opens a Q / R / B / N picker (click it, arrows + Enter, or the letter), also on the
+physical board, where the reeds cannot tell which piece was put down. Esc or a right click with nothing
+picked up leaves a game. The pointer speed is `SPEED` in `usb_input.py`.
+
+Every move gets a label as on chess.com: Brilliant !!, Great !, Best ★, Good ✓, Inaccuracy ?!, Mistake ?,
+Blunder ?? (`effects.py`). The label measures the win chance (from the centipawn score) the move gives away
+compared with the best move. Brilliant is a best move that leaves material to be taken; Great is the only
+move that holds. The FPGA's moves are judged from its own search. Yours get a short extra search of every
+move (`ANALYSE_DEPTH` / `ANALYSE_S` in `game.py`, about 0.8 s). The label pops up as a badge on the
+square and goes into the move list and `games.jsonl`. Captures, castling and promotions flash their
+squares, a check pulses the king, and the end of a game shows a result card on the board, with confetti
+for a win. The LED strip plays along: teal sparkles for a brilliant move, a red flash for a blunder, a
+rainbow when you win, red when you lose, blue for a draw.
+
+| Level | Depth | Time | Plays randomly among moves within | Random move |
+|---|---|---|---|---|
+| Beginner ≈400 | 1 | 0.2 s | 250 cp of the best | 15 % |
+| Casual ≈800 | 2 | 0.3 s | 120 cp | 5 % |
+| Club ≈1200 | 3 | 0.5 s | 50 cp | – |
+| Strong ≈1600 | 5 | 1.5 s | 15 cp | – |
+| Expert ≈2000 | 8 | 3 s | – | – |
+| Max | 16 | 5 s | – | – |
+
+The Elo numbers are estimates, not measured. They can be calibrated on a PC with `sw/c/uci.c` and fastchess
+against Stockfish's `UCI_Elo`. Levels with a random pick search every root move with the full window, so
+the scores they choose from are values and not alpha-beta bounds.
+
+Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikimedia Commons.
 
 ## Things to know
 
@@ -91,14 +139,24 @@ Wiring that turns out mirrored is fixed with the switches at the top of
   the colours rotated, more so after each such reload, until the board is rebooted. `HdmiOut` stops the
   VDMA at exit and `ChessHW` stops one left running by a killed process; `ChessHW` prints a warning if
   the FIFO already holds stale words. `HdmiOut.status()` (bridge locked / FIFO flags) does not see this fault.
+- **A move was not picked up?** Board games from the lobby append every reed change to `board.log` next
+  to `games.jsonl`, as the squares that differ from the position (`-e2 +e4`), with timestamps. The log
+  also has the FPGA's expected squares and each accepted move. A square that keeps coming and going
+  within milliseconds is a flickering reed. One that never shows up is a dead reed or a magnet off the
+  sensor.
 - **Captures: lift the captured piece first.** Reeds report only which squares are
   occupied. A piece that is merely lifted looks the same as that piece capturing
   something, so a capture is accepted only after the target square has been seen empty.
-- Promotion is always to a queen on the physical board.
-- The search is plain fixed-depth alpha-beta: no quiescence, move ordering or
-  transposition table, so it has a horizon effect. Depth is limited to 8 plies in the PL.
-- Only checkmate and stalemate end a game; there is no threefold or 50-move rule.
-- The search stack is in registers, not block RAM.
+- Promotion on the physical board asks for the piece on screen when a USB keyboard or mouse is plugged
+  in, and is always a queen without one.
+- The PL search: fail-hard alpha-beta with quiescence (captures; all evasions in check),
+  TT move / MVV-LVA captures / killer / quiet move order, 32K-entry TT, null move (R = 2)
+  and LMR. Subtrees are 0..15 plies; the PS root adds one, and `think()` aborts the PL at
+  the time budget. There is no repetition detection inside the search.
+- The TT keeps its contents between moves; `Game.play()` clears it at the start (CTRL bit 3).
+- A game ends by checkmate, stalemate, resignation, threefold repetition (Zobrist hash, en passant square
+  included), the 50-move rule, bare kings or one minor piece, or 400 plies.
+- The search stack (32 frames) is LUT RAM; the TT uses block RAM.
 - 3.3 V data into a 5 V WS2812B strip is marginal; the manual lists a level shifter as the fix.
 - The LED strip is assumed to be 30 LED/m so one LED sits under each 33.3 mm square.
   For a 60 LED/m strip build with `LEDS_PER_SQ` = 2.

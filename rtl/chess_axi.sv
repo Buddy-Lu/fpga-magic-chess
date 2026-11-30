@@ -1,8 +1,9 @@
 // chess_axi.sv - AXI4-Lite slave around the searcher, reed scanner and LED driver.
 //
 //   0x000 ID        R   0x43485331 ("CHS1")
-//   0x004 CTRL      RW  [0] start (write 1, self-clearing)  [1] perft  [7:4] depth 1..8
-//   0x008 STATUS    R   [0] busy  [1] done
+//   0x004 CTRL      RW  [0] start  [1] perft  [2] abort  [3] clear TT  [7:4] depth 0..15
+//                       (start, abort and clear are self-clearing pulses)
+//   0x008 STATUS    R   [0] busy  [1] done  [2] aborted (done because of abort)
 //   0x00C MISC      RW  [0] side to move (1 = black)  [4:1] castle WK WQ BK BQ  [11:5] ep {valid, sq}
 //   0x010 ALPHA     RW  signed 16 (reset -32000)       0x014 BETA  RW signed 16 (reset 32000)
 //   0x018 SCORE     R   signed, sign-extended          0x01C BEST  R  from[5:0] to[11:6] promo[14:12]
@@ -10,6 +11,7 @@
 //   0x030 OCC       R   lo, 0x034 hi  reed occupancy, bit = row*8 + col
 //   0x038 CYCLES    R   lo, 0x03C hi  clocks the last search took (for NPS)
 //   0x040-0x09C BB  RW  12 bitboards, lo word then hi word; index = colour*6 + piece (P N B R Q K)
+//   0x0A0 HASH      RW  lo, 0x0A4 hi  Zobrist hash of the position (engine.c hash_of)
 //   0x100-0x1FC LED RW  64 colours 0x00RRGGBB, index = square position along the strip
 //
 // Writes are whole words (WSTRB is ignored).
@@ -50,7 +52,8 @@ module chess_axi
   logic [31:0]        bbw [24];
   logic [23:0]        led [64];
   logic [11:0]        misc;
-  logic               perft, start;
+  logic               perft, start, abort, clear, aborted;
+  logic [63:0]        hash;
   logic [3:0]         depth;
   logic signed [15:0] alpha, beta, score;
   move_t              best;
@@ -76,6 +79,8 @@ module chess_axi
 
   always_ff @(posedge clk) begin
     start <= 1'b0;
+    abort <= 1'b0;
+    clear <= 1'b0;
     if (rst) begin
       bvalid <= 1'b0;
       alpha  <= -INF;
@@ -93,11 +98,15 @@ module chess_axi
           6'h01: begin
             start <= wdata[0];
             perft <= wdata[1];
-            depth <= (wdata[7:4] == 0) ? 4'd1 : (wdata[7:4] > 4'd8) ? 4'd8 : wdata[7:4];
+            abort <= wdata[2];
+            clear <= wdata[3];
+            depth <= (wdata[7:4] == 0 && wdata[1]) ? 4'd1 : wdata[7:4];  // 0 = quiescence only; perft needs 1+
           end
           6'h03: misc  <= wdata[11:0];
           6'h04: alpha <= wdata[15:0];
           6'h05: beta  <= wdata[15:0];
+          6'h28: hash[31:0]  <= wdata;
+          6'h29: hash[63:32] <= wdata;
           default: ;
         endcase
       end
@@ -120,7 +129,7 @@ module chess_axi
         else case (araddr[7:2])
           6'h00: rdata <= 32'h43485331;
           6'h01: rdata <= {24'd0, depth, 2'd0, perft, 1'b0};
-          6'h02: rdata <= {30'd0, done, busy};
+          6'h02: rdata <= {29'd0, aborted, done, busy};
           6'h03: rdata <= {20'd0, misc};
           6'h04: rdata <= 32'(alpha);
           6'h05: rdata <= 32'(beta);
@@ -134,6 +143,8 @@ module chess_axi
           6'h0D: rdata <= occ[63:32];
           6'h0E: rdata <= cycles[31:0];
           6'h0F: rdata <= cycles[63:32];
+          6'h28: rdata <= hash[31:0];
+          6'h29: rdata <= hash[63:32];
           default: rdata <= '0;
         endcase
       end
@@ -147,8 +158,8 @@ module chess_axi
 
   // ---- blocks ----
   search u_search (
-    .clk, .rst, .start, .perft, .depth, .alpha_in(alpha), .beta_in(beta), .pos_in(pos),
-    .busy, .done, .score, .best, .nodes, .leaves
+    .clk, .rst, .start, .clear, .abort, .perft, .depth, .alpha_in(alpha), .beta_in(beta), .pos_in(pos),
+    .hash_in(hash), .busy, .done, .aborted, .score, .best, .nodes, .leaves
   );
 
   reed_scan #(.CLK_HZ(CLK_HZ), .ROW_HZ(ROW_HZ), .DEBOUNCE(DEBOUNCE)) u_reed (

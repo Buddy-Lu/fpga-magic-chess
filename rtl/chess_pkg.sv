@@ -3,6 +3,7 @@
 // unrolls into combinational logic. Mirrors sw/c/engine.c.
 package chess_pkg;
   import pst_pkg::*;
+  import zob_pkg::*;
 
   typedef logic [63:0] bb_t;
   localparam int P = 0, N = 1, B = 2, R = 3, Q = 4, K = 5;
@@ -176,5 +177,50 @@ package chess_pkg;
     r = '0;
     for (int i = 63; i >= 0; i--) if (b[i]) r = 6'(i);
     return r;
+  endfunction
+
+  // Pieces of colour c attacking the one-hot square sb.
+  function automatic bb_t attackers_to(input pos_t p, input bb_t sb, input logic c);
+    bb_t all, pw;
+    all = occ_of(p, 1'b0) | occ_of(p, 1'b1);
+    pw  = c ? (sh(sb, 4) | sh(sb, 5)) : (sh(sb, 6) | sh(sb, 7));
+    return (pw & piece(p, c, P)) | (knight(sb) & piece(p, c, N)) | (king(sb) & piece(p, c, K))
+         | (slide(sb, all, 4, 8) & (piece(p, c, B) | piece(p, c, Q)))
+         | (slide(sb, all, 0, 4) & (piece(p, c, R) | piece(p, c, Q)));
+  endfunction
+
+  // ---- Zobrist hashing, same keys and update as sw/c/engine.c ----
+  function automatic logic [63:0] zkey(input logic [3:0] pc12, input logic [5:0] sq);
+    logic [127:0] d;
+    d = {ZP[pc12], ZP[pc12]} << sq;  // rotate left by sq
+    return d[127:64] ^ ZS[sq];
+  endfunction
+
+  // Hash of c = make(p, m), from h = hash of p.
+  function automatic logic [63:0] hash_upd(input pos_t p, input pos_t c, input move_t m, input logic [63:0] h);
+    logic us;
+    logic [2:0] pc, dst, cap;
+    logic [3:0] o, t;
+    logic cp;
+    us  = p.side;
+    o   = us ? 4'd6 : 4'd0;
+    t   = us ? 4'd0 : 4'd6;
+    pc  = '0;
+    cap = '0;
+    cp  = 1'b0;
+    for (int i = 0; i < 6; i++) begin
+      if (piece(p, us, i)[m.from]) pc = 3'(i);
+      if (piece(p, ~us, i)[m.to]) begin cap = 3'(i); cp = 1'b1; end
+    end
+    dst = (m.promo != 0) ? m.promo : pc;
+    h ^= ZSIDE ^ ZC[p.castle] ^ ZC[c.castle];
+    if (p.ep[6]) h ^= ZE[p.ep[2:0]];
+    if (c.ep[6]) h ^= ZE[c.ep[2:0]];
+    h ^= zkey(o + 4'(pc), m.from) ^ zkey(o + 4'(dst), m.to);
+    if (cp) h ^= zkey(t + 4'(cap), m.to);
+    if (pc == 3'(P) && p.ep == {1'b1, m.to}) h ^= zkey(t, us ? m.to + 6'd8 : m.to - 6'd8);
+    if (pc == 3'(K) && m.to == m.from + 6'd2) h ^= zkey(o + 4'(R), m.to + 6'd1) ^ zkey(o + 4'(R), m.to - 6'd1);
+    if (pc == 3'(K) && m.from == m.to + 6'd2) h ^= zkey(o + 4'(R), m.to - 6'd2) ^ zkey(o + 4'(R), m.to + 6'd1);
+    return h;
   endfunction
 endpackage
