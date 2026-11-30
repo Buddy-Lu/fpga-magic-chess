@@ -11,6 +11,7 @@ import random
 import time
 from collections import Counter
 
+import effects
 import engine
 from engine import INF, MATE
 
@@ -20,6 +21,8 @@ SETTLE_S = 0.3    # board must be still this long before a move is accepted
 ILLEGAL_S = 3.0   # still but matching no legal move for this long -> red warning
 POLL_S = 0.02
 MAX_PLIES = 400   # safety net for engine vs engine games
+ANALYSE_DEPTH, ANALYSE_S = 4, 0.8  # search that labels a human's move (brilliant ... blunder)
+FX_STEP_S = 0.033                  # one step of an LED show when the screen does not pace it
 
 # Playing strength: search depth and time, then a random pick among the moves within `noise`
 # centipawns of the best one, and now and then (`blunder`) any legal move.
@@ -163,12 +166,15 @@ class Game:
         self.rng = rng or random.Random()
         self.pos = engine.fen()
         self.moves = []  # game so far in standard algebraic notation, for the screen
+        self.labels = []  # effects.LABELS name (or None) of every move
+        self._info = None  # (position, think() result, exact) of the engine's last search
         self.uci = []
         self.reps, self.halfmove = Counter([engine.hash_of(self.pos)]), 0
         self.nps, self.max_depth_seen = [], 0
         self.record = None
         self.state = dict(pos=self.pos, last=0, score=0, depth=0, nodes=0, hw_nps=0, sw_nps=0, status="setup",
-                          moves=self.moves, flip=black is None and white is not None, check=False,
+                          moves=self.moves, labels=self.labels, badge=None,
+                          flip=black is None and white is not None, check=False,
                           players=(label(white), label(black)), humans=(white is None, black is None))
         self._shown = 0.0
 
@@ -292,6 +298,7 @@ class Game:
         self._publish(status="thinking", depth=0)
         info = think(self.hw, self.pos, level["depth"], level["budget_s"], progress, exact=level["noise"] > 0)
         m = choose(info, level, engine.legal_moves(self.pos), self.rng)
+        self._info = (self.pos, info, level["noise"] > 0)  # labels the move without another search
         hw_nps = info["nodes"] / info["pl_seconds"] if info["pl_seconds"] else 0
         if hw_nps:
             self.nps.append(hw_nps)
@@ -337,10 +344,53 @@ class Game:
         self.uci.append(engine.uci(m))
         self.pos = engine.make(p, m)
         self.reps[engine.hash_of(self.pos)] += 1
-        self.state["last"] = m  # shown by the next _publish (your move / thinking / game over)
+        self.state.update(last=m, badge=None)  # shown by the next _publish (your move / thinking / game over)
         if hasattr(self.show, "animate") and not self.state.pop("dropped", False):  # slide, unless dragged there
             done = dict(self.state, status="moved")  # last move in the normal highlight, not the LED colours
             self.show.animate(dict(done, pos=p), dict(done, pos=self.pos, check=engine.in_check(self.pos)), m)
+        lab = self._judge(p, m)
+        self.labels.append(lab)
+        self._effects(p, m, lab)
+
+    def _judge(self, p, m):
+        """effects.LABELS name of move m in p: from the engine's own search for its moves, else from
+        a short search of every move (about ANALYSE_S seconds)."""
+        if self._info and self._info[0] is p:
+            _, info, exact = self._info
+        else:
+            info, exact = think(self.hw, p, ANALYSE_DEPTH, ANALYSE_S, exact=True), True
+        return effects.classify(p, m, info["scores"], exact) if info else None
+
+    def _effects(self, p, m, lab):
+        """Capture / castle / promotion flash, the label's badge popping up, a check pulse: on the
+        screen and the LEDs together. The game-over show is in play()."""
+        a, b = m & 63, m >> 6 & 63
+        ev = effects.events(p, m, self.pos)
+        moved = dict(self.state, pos=self.pos, check=engine.in_check(self.pos), status="moved")
+        if ev & {"capture", "castle", "promotion"}:
+            self._show_fx("flash", dict(moved, badge=None), [a, b], effects.led_frames("flash", [a, b]))
+        self.state["badge"] = lab
+        if lab:
+            self._show_fx("pop", dict(moved, badge=lab), [b], effects.led_frames(lab, [b]))
+        if "check" in ev and engine.legal_moves(self.pos):  # a mate gets the game-over show instead
+            king = self.pos.bb[self.pos.side * 6 + 5].bit_length() - 1
+            self._show_fx("check", dict(moved, badge=lab), [king], effects.led_frames("check", [king]))
+
+    def _show_fx(self, name, state, squares, leds):
+        """Screen effect `name` (if the screen has effects) with the LED frames beside it."""
+
+        def tick():
+            c = next(leds, None)
+            if c is not None:
+                self.hw.leds(c)
+
+        fx = getattr(self.show, "effect", None)
+        if fx and name:
+            fx(name, state, tick, squares)
+        if getattr(self.hw, "live", True):  # the LED frames the screen effect did not use up (NoBoard off: none)
+            for c in leds:
+                self.hw.leds(c)
+                time.sleep(FX_STEP_S)
 
     def play(self):
         """Runs one game. Returns '1-0', '0-1' or '1/2-1/2'; self.record has the whole game."""
@@ -362,11 +412,19 @@ class Game:
                 continue
             result, reason = over
             self._publish(status="game over " + result, reason=reason)
-            self.hw.leds([ORANGE if engine.in_check(self.pos) else BLUE] * 64)
             w, b = self.players
+            if result == "1/2-1/2":
+                show, leds = None, "draw"
+            else:  # a human who lost gets no confetti
+                winner = self.players[0 if result == "1-0" else 1]
+                lost = winner is not None and None in self.players
+                show, leds = (None, "loss") if lost else ("confetti", "win")
+            self._show_fx(show, self.state, [], effects.led_frames(leds, seed=len(self.uci)))
+            self.hw.leds([ORANGE if engine.in_check(self.pos) else BLUE] * 64)
             self.record = dict(
                 date=time.strftime("%Y-%m-%d %H:%M"), mode="AI vs AI" if w and b else "vs FPGA",
-                white=label(w), black=label(b), result=result, reason=reason, moves=self.uci, plies=len(self.uci),
+                white=label(w), black=label(b), result=result, reason=reason, moves=self.uci, labels=self.labels,
+                plies=len(self.uci),
                 seconds=round(time.monotonic() - t0, 1), depth_max=self.max_depth_seen,
                 hw_nps_avg=round(sum(self.nps) / len(self.nps)) if self.nps else 0, hw_nps_max=round(max(self.nps, default=0)))
             return result

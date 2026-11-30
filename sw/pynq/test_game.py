@@ -78,6 +78,7 @@ print("PASS move notation")
 
 # 4. Whole games: a robot plays random legal moves on the simulated board.
 game.SETTLE_S = 0
+game.FX_STEP_S, game.ANALYSE_DEPTH, game.ANALYSE_S = 0, 2, 0.02  # LED shows and move labels, fast
 
 
 class Stop(Exception):
@@ -197,9 +198,16 @@ from play_keyboard import Keyboard
 class Screen:  # stands in for HdmiOut: frames and slides are computed, not shown
     def __init__(self):
         self.frames = self.slides = 0
+        self.fx = []
 
     def __call__(self, state):
         self.frames += 1
+
+    def effect(self, name, state, tick=lambda: None, squares=()):
+        self.fx.append(name)
+        if show and name != "confetti":  # the effect's frames, from real game states
+            for _ in hdmi.effect_steps(name, state, squares):
+                tick()
 
     def animate(self, before, after, move):
         assert before["pos"].occ() != after["pos"].occ() and after["status"] == "moved"
@@ -218,6 +226,9 @@ for i, (w, b) in enumerate(((0, 1), (1, 0), (2, 2))):
     rec = g.record
     assert r == rec["result"] and rec["reason"] and rec["mode"] == "AI vs AI" and rec["plies"] == len(rec["moves"]) > 0
     assert rec["white"] == game.label(game.LEVELS[w]) and rec["hw_nps_avg"] > 0
+    assert len(rec["labels"]) == rec["plies"] and set(rec["labels"]) - {None} <= set(game.effects.LABELS)
+    assert screen.fx.count("pop") == sum(1 for x in rec["labels"] if x)
+    assert (screen.fx[-1] == "confetti") == (rec["reason"] == "checkmate"), (screen.fx[-3:], rec["reason"])
     records.append(rec)
 print("PASS AI vs AI:", [(r["result"], r["reason"], r["plies"]) for r in records])
 
@@ -474,4 +485,75 @@ if show:
     out.carry(None)
     assert (out.fb[30:60, :60] == out.clean[30:60, :60]).all()
     print("PASS physical promotion, lobby mouse, pointer, dragged piece")
+
+# 16. Move labels, events and LED shows.
+import effects
+
+
+def lab(f, u, own, others=0, exact=True):  # label of move u scored `own` while every other move scores `others`
+    p = engine.fen(f)
+    legal = engine.legal_moves(p)
+    m = next(x for x in legal if engine.uci(x) == u)
+    return effects.classify(p, m, {x: (own if x == m else others) for x in legal}, exact)
+
+
+QSAC = "6k1/5p1p/6p1/8/8/8/5PPP/3Q2K1 w - -"  # Qh5 can be taken by the g6 pawn
+assert lab(QSAC, "d1h5", 10) == "brilliant" and lab(QSAC, "d1h5", -600) == "blunder"
+assert lab(QSAC, "d1h5", -1200, -1200 - 1) == "best"  # a "sacrifice" while lost is not brilliant
+assert not effects.sacrifice(engine.fen("4k3/8/8/3p4/4P3/8/8/4K3 w - -"),
+                             next(x for x in engine.legal_moves(engine.fen("4k3/8/8/3p4/4P3/8/8/4K3 w - -"))
+                                  if engine.uci(x) == "e4d5"))  # a plain pawn trade
+S = engine.START_FEN
+assert lab(S, "e2e4", 0, -400) == "great" and lab(S, "e2e4", 0, -400, exact=False) == "best"
+assert [lab(S, "e2e4", s) for s in (0, -20, -40, -100, -300)] == ["best", "good", "inaccuracy", "mistake", "blunder"]
+assert lab(S, "e2e4", engine.MATE - 3, 0) == "great" and lab(S, "e2e4", -engine.MATE + 2) == "blunder"
+p = engine.fen("7k/8/8/8/8/8/1r6/K7 w - -")  # Kxb2 is the only legal move
+assert len(engine.legal_moves(p)) == 1 and lab("7k/8/8/8/8/8/1r6/K7 w - -", "a1b2", 0) is None
+for f, u, want in ((KIWI, "e1g1", {"castle"}), (KIWI, "e5f7", {"capture"}), (EP, "e5d6", {"capture"}),
+                   ("4k3/P7/8/8/8/8/8/4K3 w - -", "a7a8q", {"promotion", "check"}), (S, "e2e4", set())):
+    p = engine.fen(f)
+    m = next(x for x in engine.legal_moves(p) if engine.uci(x) == u)
+    assert effects.events(p, m, engine.make(p, m)) == want, (u, effects.events(p, m, engine.make(p, m)))
+for kind in list(effects.LABELS) + ["flash", "check", "win", "loss", "draw"]:
+    frames = list(effects.led_frames(kind, [12, 28]))
+    assert len(frames) >= 2 and frames[-1] == [0] * 64, kind
+    assert all(len(f) == 64 and all(0 <= c <= 0xFFFFFF for c in f) for f in frames), kind
+    assert any(any(f) for f in frames), kind
+print("PASS move labels, events, LED shows")
+
+if show:
+    # 17. Badges, end card, square effects and confetti on the screen.
+    p = engine.fen(QSAC)
+    m = next(x for x in engine.legal_moves(p) if engine.uci(x) == "d1h5")
+    st = dict(pos=engine.make(p, m), last=m, status="moved", moves=["Qh5"], labels=["brilliant"], badge="brilliant",
+              flip=False)
+    full = hdmi.draw(st)
+    x, y = hdmi._xy(m >> 6 & 63, False)
+    assert (full[y + 15, x + hdmi.SQ - 15] == effects.LABELS["brilliant"][1]).all()
+    for name, sqs in (("pop", [m >> 6 & 63]), ("flash", [m & 63, m >> 6 & 63]), ("check", [62])):
+        steps = list(hdmi.effect_steps(name, st, sqs))
+        assert len(steps) >= 3, name
+        for x, y, pix in steps[-1]:
+            assert (pix == full[y:y + hdmi.SQ, x:x + hdmi.SQ]).all(), name
+    for status, reason, humans in (("game over 1-0", "checkmate", (True, False)), ("game over 0-1", "checkmate", (True, False)),
+                                   ("game over 1/2-1/2", "stalemate", (True, False)),
+                                   ("game over 1-0", "resignation", (False, False)), ("game over 1/2-1/2", "repetition", (True, False))):
+        f = hdmi.draw(dict(st, status=status, reason=reason, humans=humans))
+        assert f.shape == (hdmi.H, hdmi.W, 3) and (f != full).any()
+    steps = list(hdmi.confetti(seed=3))
+    assert sum(len(r) for r in steps) > 100
+    assert all(hdmi.X0 <= x0 < x1 <= hdmi.X0 + 8 * hdmi.SQ and hdmi.Y0 <= y0 < y1 <= hdmi.Y0 + 8 * hdmi.SQ
+               for r in steps for x0, y0, x1, y1, _ in r)
+    out.STEP_S, ticks = 0, []
+    out.clean = full.copy()
+    out.fb = full.copy()
+    out.pointer(400, 300)
+    out.effect("confetti", st, lambda: ticks.append(1))
+    out.pointer(5, 5)
+    out.carry(None)
+    out.pointer(1000, 700)
+    assert len(ticks) == 71 and (out.fb[:600, :900] == out.clean[:600, :900]).all()
+    out.effect("pop", st, lambda: ticks.append(1), [m >> 6 & 63])
+    assert (out.clean[hdmi.Y0:hdmi.Y0 + 8 * hdmi.SQ] == full[hdmi.Y0:hdmi.Y0 + 8 * hdmi.SQ]).all()
+    print("PASS badges, end card, effects, confetti")
 print("ALL PASS")

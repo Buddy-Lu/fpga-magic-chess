@@ -13,11 +13,14 @@ Pieces: the cburnett set (Colin M. L. Burnett, CC BY-SA 3.0), pieces/*.png, 76 p
 import atexit
 import math
 import os
+import random
 import time
 from functools import lru_cache
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+from effects import LABELS
 
 W, H, SQ = 1280, 720, 76
 X0, Y0 = 72, 56            # board, 608 px; player bars above and below it
@@ -164,6 +167,36 @@ def _paste(img, i, xy, size=SQ):
     img.paste(s, (int(xy[0]), int(xy[1])), s)
 
 
+def _badge(d, cx, cy, lab, r=13):
+    """chess.com-style label badge: a circle in the label's colour with its symbol."""
+    sym, colour = LABELS[lab]
+    d.ellipse([cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1], fill=TEXT)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=colour)
+    if r >= 8:
+        _text(d, (cx, cy + 1), sym, _font(r + 1), TEXT, "mm")
+
+
+def _end_card(img, d, state):
+    """Result card over the middle of the board, the board dimmed a little behind it."""
+    result, reason = state["status"].split()[-1], state.get("reason", "")
+    title = {"checkmate": "Checkmate", "stalemate": "Stalemate", "resignation": "Resigned"}.get(reason, "Draw")
+    if result == "1/2-1/2":
+        sub, colour = ("by " + reason if title == "Draw" else "Draw"), DIM
+    else:
+        side, humans = (0 if result == "1-0" else 1), state.get("humans", (False, False))
+        if not any(humans):
+            sub, colour = ("White", "Black")[side] + " wins", ACCENT
+        else:
+            sub, colour = ("You win!", ACCENT) if humans[side] else ("FPGA wins", PINK)
+    box = (X0, Y0, X0 + 8 * SQ, Y0 + 8 * SQ)
+    img.paste(Image.blend(img.crop(box), Image.new("RGB", (8 * SQ, 8 * SQ)), 0.3), box[:2])
+    x0, y0, x1, y1 = X0 + SQ, Y0 + 4 * SQ - 64, X0 + 7 * SQ, Y0 + 4 * SQ + 64
+    _round(d, x0, y0, x1, y1, PANEL, 10)
+    d.rectangle([x0 + 10, y0, x1 - 10, y0 + 5], fill=colour)
+    _text(d, ((x0 + x1) // 2, y0 + 52), title, _font(44), TEXT, "mm")
+    _text(d, ((x0 + x1) // 2, y0 + 98), sub, _font(22), colour, "mm")
+
+
 def _counts(pos):
     return [bin(b).count("1") for b in pos.bb]
 
@@ -281,6 +314,9 @@ def _render(state, hide=(), board_only=False):
             if sq not in hide:
                 _paste(img, i, _xy(sq, flip))
             b &= b - 1
+    if state.get("badge") and last:  # label of the last move, in the corner of its square
+        x, y = _xy(last >> 6 & 63, flip)
+        _badge(d, x + SQ - 15, y + 15, state["badge"])
     if state.get("cur") is not None:  # 4 px frame (Pillow 5.1 has no outline width)
         x, y = _xy(state["cur"], flip)
         for r in ([x, y, x + SQ - 1, y + 3], [x, y + SQ - 4, x + SQ - 1, y + SQ - 1],
@@ -298,6 +334,8 @@ def _render(state, hide=(), board_only=False):
             _round(d, x + 3, y, x1 - 3, y1 - 1, ACCENT if i == chosen else LIGHT, 6)
             _paste(img, colour * 6 + kind, (x, y))
             _text(d, ((x + x1) // 2, y1 + 20), "QRBN"[i], _font(15), TEXT if i == chosen else FAINT, "mm")
+    if state["status"].startswith("game over"):
+        _end_card(img, d, state)
     if board_only:
         return img
 
@@ -348,8 +386,8 @@ def _render(state, hide=(), board_only=False):
     if hw and sw and hw > sw:
         _text(d, (PX + PW - 20, 190), "×%.0f faster in the PL" % (hw / sw), _font(13), ACCENT, "ra")
 
-    # Move list: numbered rows, the newest move highlighted.
-    moves = state.get("moves", ())
+    # Move list: numbered rows, the newest move highlighted, annotation marks (!!, ?, ...) in colour.
+    moves, labels = state.get("moves", ()), state.get("labels", ())
     rows, shown = (len(moves) + 1) // 2, 11
     for n, i in enumerate(range(max(0, rows - shown), rows)):
         y = 372 + n * 30
@@ -357,9 +395,14 @@ def _render(state, hide=(), board_only=False):
         _text(d, (PX + 30, y + 15), "%d." % (i + 1), _font(16, bold=False), FAINT, "lm")
         for k, x in ((2 * i, PX + 90), (2 * i + 1, PX + 260)):
             if k < len(moves):
+                w = _width(moves[k], _font(17))
+                lab = labels[k] if k < len(labels) and labels[k] not in ("best", "good") else None
+                mark = LABELS[lab][0] if lab else ""
                 if k == len(moves) - 1:
-                    _round(d, x - 8, y + 3, x + _width(moves[k], _font(17)) + 8, y + 26, LINE, 4)
+                    _round(d, x - 8, y + 3, x + w + (_width(mark, _font(17)) + 2 if mark else 0) + 8, y + 26, LINE, 4)
                 _text(d, (x, y + 15), moves[k], _font(17), TEXT, "lm")
+                if mark:
+                    _text(d, (x + w + 2, y + 15), mark, _font(17), LABELS[lab][1], "lm")
     return img
 
 
@@ -383,6 +426,60 @@ def ui_patches(old, new):
         return []
     img = _render(new, board_only=True)
     return [(x, y, np.asarray(img.crop((x, y, x + SQ, y + SQ)))) for x, y in (_xy(sq, flip) for sq in dirty)]
+
+
+def effect_steps(name, state, squares):
+    """Lists of (x, y, pixels), one per step, of a square effect; after the last step each square
+    looks as draw(state) has it.
+      pop    the badge of state["badge"] grows in on squares[0] (brilliant / blunder tint the square first)
+      flash  the squares light up white and fade (capture, castling, promotion)
+      check  the squares pulse (the king in check)"""
+    flip = bool(state.get("flip"))
+    white = Image.new("RGB", (SQ, SQ), TEXT)
+
+    def crop(img, sq):
+        x, y = _xy(sq, flip)
+        return img.crop((x, y, x + SQ, y + SQ))
+
+    def at(sq, tile):
+        x, y = _xy(sq, flip)
+        return x, y, np.asarray(tile)
+
+    final = _render(state, board_only=True)
+    tiles = {sq: crop(final, sq) for sq in squares}
+    if name == "pop" and state.get("badge"):
+        sq, lab = squares[0], state["badge"]
+        bg = crop(_render(dict(state, badge=None), board_only=True), sq)
+        if lab in ("brilliant", "blunder"):
+            tint = Image.blend(bg, Image.new("RGB", (SQ, SQ), LABELS[lab][1]), 0.45)
+            for t in (tint, bg, tint, bg):
+                yield [at(sq, t)]
+        for r in (4, 8, 12, 16, 15, 14):
+            t = bg.copy()
+            _badge(ImageDraw.Draw(t), SQ - 15, 15, lab, r)
+            yield [at(sq, t)]
+    elif name in ("flash", "check"):
+        for k in ((0.7, 0.5, 0.3, 0.15) if name == "flash" else (0.5, 0, 0.5, 0, 0.5)):
+            yield [at(sq, Image.blend(tiles[sq], white, k)) for sq in squares]
+    yield [at(sq, tiles[sq]) for sq in squares]
+
+
+def confetti(steps=70, n=48, seed=0):
+    """Rectangles (x0, y0, x1, y1, RGB) of confetti falling over the board, one list per step."""
+    rng = random.Random(seed)
+    colours = [c for _, c in LABELS.values()] + [TEXT, YELLOW]
+    bits = [[X0 + rng.random() * 8 * SQ, Y0 - rng.random() * 6 * SQ, rng.uniform(-1.5, 1.5), rng.uniform(6, 12),
+             rng.choice(colours), rng.choice(((10, 5), (5, 10), (7, 7)))] for _ in range(n)]
+    for _ in range(steps):
+        rects = []
+        for b in bits:
+            b[0] += b[2]
+            b[1] += b[3]
+            x, y, (w, h) = int(b[0]), int(b[1]), b[5]
+            x0, y0, x1, y1 = max(x, X0), max(y, Y0), min(x + w, X0 + 8 * SQ), min(y + h, Y0 + 8 * SQ)
+            if x0 < x1 and y0 < y1:
+                rects.append((x0, y0, x1, y1, b[4]))
+        yield rects
 
 
 def slide(before, after, move, steps=12):
@@ -688,6 +785,33 @@ class HdmiOut:
             return
         for x, y, pix in slide(before, after, move):
             self.patch(x, y, pix)
+            time.sleep(self.STEP_S)
+
+    def effect(self, name, state, tick=lambda: None, squares=()):
+        """Play effect_steps(name) on squares, or "confetti" over the board; tick() runs every step
+        (Game drives the LED show with it)."""
+        if name != "confetti":
+            for patches in effect_steps(name, state, squares):
+                for x, y, pix in patches:
+                    self.patch(x, y, pix)
+                tick()
+                time.sleep(self.STEP_S)
+            return
+        # Confetti is drawn on the screen only and put back from `clean`, like the pointer.
+        prev = []
+        for rects in list(confetti(seed=len(state.get("moves", ())))) + [[]]:
+            with self.lock:
+                if self.fb is None:
+                    return
+                for x0, y0, x1, y1, _ in prev:
+                    self.fb[y0:y1, x0:x1] = self.clean[y0:y1, x0:x1]
+                self._unstamp()
+                for x0, y0, x1, y1, c in rects:
+                    self.fb[y0:y1, x0:x1] = [c[i] for i in self.order]
+                self._stamp(self.fb)
+                self._flush()
+            prev = rects
+            tick()
             time.sleep(self.STEP_S)
 
 

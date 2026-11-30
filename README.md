@@ -50,7 +50,7 @@ sw/c/     engine.c (baseline + golden model + rules library), test.c
 sw/pynq/  engine.py (ctypes), chess_hw.py, game.py, hdmi.py, bringup.py, test_game.py,
           play_keyboard.py (a game against the PL with typed moves, for before the board is built)
           lobby.py (levels, FPGA vs FPGA, saved games and stats), pieces/ (cburnett piece images)
-          usb_input.py (USB keyboard and mouse on the PYNQ)
+          usb_input.py (USB keyboard and mouse on the PYNQ), effects.py (move labels, LED shows)
 vivado/   build.tcl, pynq_z2.xdc, out/ (bitstream + hwh; reports are written here by the build)
 manual/   hardware build manual (manual.pdf, LaTeX source)
 ```
@@ -106,6 +106,16 @@ then its square, or move the white frame with the arrows and press Enter twice; 
 captures). A promotion opens a Q / R / B / N picker (click it, arrows + Enter, or the letter), also on the
 physical board, where the reeds cannot tell which piece was put down. Esc or a right click with nothing
 picked up leaves a game. The pointer speed is `SPEED` in `usb_input.py`.
+
+Every move gets a label as on chess.com: Brilliant !!, Great !, Best ★, Good ✓, Inaccuracy ?!, Mistake ?,
+Blunder ?? (`effects.py`). The label measures the win chance (from the centipawn score) the move gives away
+compared with the best move. Brilliant is a best move that leaves material to be taken; Great is the only
+move that holds. The FPGA's moves are judged from its own search. Yours get a short extra search of every
+move (`ANALYSE_DEPTH` / `ANALYSE_S` in `game.py`, about 0.8 s). The label pops up as a badge on the
+square and goes into the move list and `games.jsonl`. Captures, castling and promotions flash their
+squares, a check pulses the king, and the end of a game shows a result card on the board, with confetti
+for a win. The LED strip plays along: teal sparkles for a brilliant move, a red flash for a blunder, a
+rainbow when you win, red when you lose, blue for a draw.
 
 | Level | Depth | Time | Plays randomly among moves within | Random move |
 |---|---|---|---|---|
