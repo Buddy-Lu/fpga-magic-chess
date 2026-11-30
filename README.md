@@ -101,8 +101,8 @@ the lobby shows the totals, your wins / draws / losses against each level and th
 
 A USB keyboard and mouse plugged into the PYNQ work as well (`usb_input.py`, read from `/dev/input`;
 the board has one USB host port, so use a hub or a wireless set with one receiver). Menus: arrows,
-Enter, Esc, or click an item, wheel, right click for back. In the screen game, click a piece and then its
-square, or move the white frame with the arrows and press Enter twice; legal squares show dots (rings on
+Enter, Esc, or click an item, wheel, right click for back. In the screen game, drag a piece, or click it and
+then its square, or move the white frame with the arrows and press Enter twice; legal squares show dots (rings on
 captures). A promotion opens a Q / R / B / N picker (click it, arrows + Enter, or the letter), also on the
 physical board, where the reeds cannot tell which piece was put down. Esc or a right click with nothing
 picked up leaves a game. The pointer speed is `SPEED` in `usb_input.py`.

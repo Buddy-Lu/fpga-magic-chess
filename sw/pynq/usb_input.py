@@ -5,7 +5,8 @@ pointer on the screen (HdmiOut.pointer) and queues events for whoever calls get(
 
     ("key", name)    up down left right enter back, or one character a-z 0-9
                      (Enter, keypad Enter and Space are enter; Esc and Backspace are back)
-    ("click", x, y)  left button, screen pixels      ("rclick", x, y) right button
+    ("click", x, y)  left button down, screen pixels  ("release", x, y) left button up
+    ("rclick", x, y) right button
     ("wheel", d)     d = -1 up, +1 down
 
 Devices are looked for again every 2 s, so they can be plugged in while a program runs.
@@ -86,6 +87,8 @@ class Input:
             return True
         if type_ == EV_REL and code == REL_WHEEL:
             self.q.put(("wheel", -1 if value > 0 else 1))
+        elif type_ == EV_KEY and code == BTN_LEFT and value == 0:
+            self.q.put(("release", int(self.x), int(self.y)))
         elif type_ == EV_KEY and value:  # 1 press, 2 auto-repeat
             if code in (BTN_LEFT, BTN_RIGHT):
                 if value == 1:

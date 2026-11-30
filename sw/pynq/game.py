@@ -338,7 +338,7 @@ class Game:
         self.pos = engine.make(p, m)
         self.reps[engine.hash_of(self.pos)] += 1
         self.state["last"] = m  # shown by the next _publish (your move / thinking / game over)
-        if hasattr(self.show, "animate"):  # slide the piece; the next _publish draws the whole frame
+        if hasattr(self.show, "animate") and not self.state.pop("dropped", False):  # slide, unless dragged there
             done = dict(self.state, status="moved")  # last move in the normal highlight, not the LED colours
             self.show.animate(dict(done, pos=p), dict(done, pos=self.pos, check=engine.in_check(self.pos)), m)
 

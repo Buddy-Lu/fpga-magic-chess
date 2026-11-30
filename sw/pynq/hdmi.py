@@ -243,9 +243,12 @@ def _render(state, hide=(), board_only=False):
     """The game screen as a PIL image; pieces on the `hide` squares are left out (slide background).
 
     Optional marks: sel (picked-up square), targets (where it can go), cur (keyboard cursor square),
-    promo ((colour, chosen index) while the promotion picker is open). board_only skips everything
+    promo ((colour, chosen index) while the promotion picker is open), lift (square whose piece is
+    being dragged: left out, HdmiOut draws it under the pointer). board_only skips everything
     outside the board, for redrawing a few squares."""
     flip = bool(state.get("flip"))
+    if state.get("lift") is not None:
+        hide = set(hide) | {state["lift"]}
     img = _base(flip).copy()
     d = ImageDraw.Draw(img)
     pos, last, score = state["pos"], state.get("last", 0), state.get("score", 0)
@@ -366,7 +369,7 @@ def draw(state, hide=()):
 
 
 def _marks(state, sq):
-    return sq == state.get("sel"), sq in state.get("targets", ()), sq == state.get("cur")
+    return sq == state.get("sel"), sq in state.get("targets", ()), sq == state.get("cur"), sq == state.get("lift")
 
 
 def ui_patches(old, new):
@@ -541,7 +544,7 @@ class HdmiOut:
         mode = VideoMode(W, H, 24)
         self._gpio, self.fb, self.clean, self.state = None, None, None, None
         self.lock = threading.RLock()  # the input thread moves the pointer
-        self.ptr, self._ptr_at = None, None
+        self.ptr, self.carried, self._drawn = None, None, []
         if hasattr(out, "ip_dict"):
             self.ch, self.order = _vdma_channel(out), CHANNEL_ORDER
             if "video_status" in out.ip_dict:
@@ -586,7 +589,7 @@ class HdmiOut:
             frame = self.ch.newframe()
             frame[:] = img
             self.clean = img
-            self._ptr_at = None
+            self._drawn = []
             self._stamp(frame)
             self.ch.writeframe(frame)
             self.fb = frame
@@ -600,7 +603,7 @@ class HdmiOut:
         self.state = None
 
     def update(self, state):
-        """Redraw only what changed in sel / targets / cur / promo since the last game frame."""
+        """Redraw only what changed in sel / targets / cur / promo / lift since the last game frame."""
         if self.state is None or self.state.get("pos") is not state.get("pos"):
             return self(state)
         for x, y, pix in ui_patches(self.state, state):
@@ -618,8 +621,9 @@ class HdmiOut:
             if self.fb is None:
                 return
             self.clean[y:y + h, x:x + w] = pix
+            self._unstamp()  # the pointer may overlap the patch
             self.fb[y:y + h, x:x + w] = pix
-            self._stamp(self.fb)  # the pointer may have been under the patch
+            self._stamp(self.fb)
             self._flush()
 
     def pointer(self, x, y):
@@ -628,22 +632,52 @@ class HdmiOut:
             self.ptr = (x, y)
             if self.fb is None:
                 return
-            if self._ptr_at is not None:  # put back what was under it
-                px, py = self._ptr_at
-                self.fb[py:py + ARROW.shape[0], px:px + ARROW.shape[1]] = \
-                    self.clean[py:py + ARROW.shape[0], px:px + ARROW.shape[1]]
+            self._unstamp()
             self._stamp(self.fb)
             self._flush()
 
+    def carry(self, piece):
+        """Piece (0-11, as in pos.bb) to draw under the pointer while it is dragged, or None."""
+        with self.lock:
+            if piece is None:
+                self.carried = None
+            else:
+                s = np.asarray(_sprites()[piece], np.float32)
+                self.carried = s[..., :3][..., list(self.order)], s[..., 3:] / 255
+            if self.fb is not None:
+                self._unstamp()
+                self._stamp(self.fb)
+                self._flush()
+
+    def _clip(self, buf, x, y, h, w):
+        """(part of buf, matching slices of an h x w image) for an image at (x, y), clipped to the
+        screen and remembered so _unstamp can put back what was there; (None, None) if off screen."""
+        x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, W), min(y + h, H)
+        if x0 >= x1 or y0 >= y1:
+            return None, None
+        self._drawn.append((x0, y0, x1, y1))
+        return buf[y0:y1, x0:x1], (slice(y0 - y, y1 - y), slice(x0 - x, x1 - x))
+
     def _stamp(self, buf):
+        """Draw the carried piece and the pointer over buf."""
         if self.ptr is None:
             return
         x, y = self.ptr
-        a = ARROW[:H - y, :W - x]
-        region = buf[y:y + a.shape[0], x:x + a.shape[1]]
-        region[a == 1] = 0
-        region[a == 2] = 255
-        self._ptr_at = (x, y)
+        if self.carried is not None:
+            rgb, a = self.carried
+            region, s = self._clip(buf, x - SQ // 2, y - SQ // 2, SQ, SQ)
+            if region is not None:
+                region[:] = (region * (1 - a[s]) + rgb[s] * a[s]).astype(np.uint8)
+        region, s = self._clip(buf, x, y, *ARROW.shape)
+        if region is not None:
+            region[ARROW[s] == 1] = 0
+            region[ARROW[s] == 2] = 255
+
+    def _unstamp(self):
+        """Put back what the pointer and carried piece covered."""
+        for x0, y0, x1, y1 in self._drawn:
+            self.fb[y0:y1, x0:x1] = self.clean[y0:y1, x0:x1]
+        self._drawn = []
 
     def _flush(self):
         if hasattr(self.fb, "flush"):

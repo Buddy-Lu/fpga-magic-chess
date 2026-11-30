@@ -37,6 +37,8 @@ class NoBoard(ChessHW):
 
 
 class Keyboard(Game):
+    _again = False  # the button went down on the piece that was already picked up
+
     def _wait_board(self, want, colours):  # no pieces to set up
         self.hw.board = want
 
@@ -52,8 +54,9 @@ class Keyboard(Game):
             self.hw.board = engine.make(self.pos, self.state["last"]).occ()
 
     def _human_move(self):
-        """A move typed in the terminal, or with the USB mouse (click the piece, then where it goes)
-        or keyboard (arrows move the white frame, Enter picks up / puts down, Esc drops the piece)."""
+        """A move typed in the terminal, or with the USB mouse (drag the piece, or click it and then
+        where it goes) or keyboard (arrows move the white frame, Enter picks up / puts down, Esc drops
+        the piece)."""
         legal = engine.legal_moves(self.pos)
         if self.inp is None:
             while True:
@@ -72,17 +75,18 @@ class Keyboard(Game):
             if term and select.select([sys.stdin], [], [], 0)[0]:
                 m = self._typed(sys.stdin.readline() or None, legal)
                 if m:
-                    self.state.update(sel=None, targets=())
+                    self._drop()
                     return m
                 print("your move: ", end="", flush=True)
             ev = self.inp.get(0.05)
-            before = [self.state.get(k) for k in ("sel", "targets", "cur")]
+            before = [self.state.get(k) for k in ("sel", "targets", "cur", "lift")]
             while ev:  # everything queued, then one redraw
                 m = self._handle(ev, legal)
                 if m:
+                    self._drop()
                     return m
                 ev = self.inp.get()
-            if before != [self.state.get(k) for k in ("sel", "targets", "cur")]:
+            if before != [self.state.get(k) for k in ("sel", "targets", "cur", "lift")]:
                 self._ui()
 
     def _typed(self, s, legal):
@@ -101,12 +105,31 @@ class Keyboard(Game):
     def _handle(self, ev, legal):
         """One USB event; the move once one is made. Only self.state changes, the caller redraws."""
         st = self.state
-        if ev[0] == "click":
+        if ev[0] in ("click", "release"):
             from hdmi import square_at
 
             st["cur"] = None  # the keyboard frame goes away while the mouse is used
             sq = square_at(ev[1], ev[2], st["flip"])
-            return None if sq is None else self._select(sq, legal)
+            if ev[0] == "release":  # end of a drag: drop on a legal square, else the piece goes back
+                lift, st["lift"] = st.get("lift"), None
+                if lift is None:
+                    return None
+                self._carry(None)
+                if sq in st.get("targets", ()):
+                    m = self._select(sq, legal)
+                    st["dropped"] = bool(m)  # already where the player put it: no slide
+                    return m
+                if sq == lift and self._again:  # pressed and released on the picked-up piece: let go
+                    st.update(sel=None, targets=())
+                return None
+            if sq is None:
+                return None
+            self._again = sq == st.get("sel")
+            m = None if self._again else self._select(sq, legal)
+            if m is None and st.get("sel") == sq:  # holding a piece: it follows the pointer until release
+                st["lift"] = sq
+                self._carry(next(i for i in range(12) if self.pos.bb[i] >> sq & 1))
+            return m
         k = ev[1] if ev[0] == "key" else "back" if ev[0] == "rclick" else None
         if k in ("up", "down", "left", "right"):
             cur = st.get("cur")
@@ -123,8 +146,17 @@ class Keyboard(Game):
         elif k == "back":
             if st.get("sel") is None:
                 raise KeyboardInterrupt  # Esc with nothing picked up leaves the game
-            st.update(sel=None, targets=())
+            self._drop()
         return None
+
+    def _drop(self):
+        """Nothing picked up or dragged any more."""
+        self.state.update(sel=None, targets=(), lift=None)
+        self._carry(None)
+
+    def _carry(self, piece):
+        if hasattr(self.show, "carry"):
+            self.show.carry(piece)
 
     def _select(self, sq, legal):
         """Square sq clicked: pick up a piece, put the picked-up one down, or let go. A move or None."""

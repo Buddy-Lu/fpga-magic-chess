@@ -311,8 +311,8 @@ for t, c, v in ((2, 0, -5000), (2, 1, 30), (1, 0x110, 1), (1, 0x110, 0), (1, 0x1
                 (1, 103, 0), (1, 49, 1), (1, 1, 1), (2, 8, 1), (1, 999, 1)):
     u.feed(t, c, v)
 assert (u.x, u.y) == (0, 360 + 30 * usb_input.SPEED)
-got = [u.get() for _ in range(8)]
-assert got == [("click", 0, 405), ("rclick", 0, 405), ("key", "up"), ("key", "up"), ("key", "n"), ("key", "back"),
+got = [u.get() for _ in range(9)]
+assert got == [("click", 0, 405), ("release", 0, 405), ("rclick", 0, 405), ("key", "up"), ("key", "up"), ("key", "n"), ("key", "back"),
                ("wheel", -1), None], got
 assert usb_input.EVENT.size in (16, 24)
 print("PASS usb events")
@@ -343,14 +343,23 @@ if show:
             assert hdmi.square_at(x + 5, y + 70, flip) == sq
     assert hdmi.square_at(0, 0, False) is None and hdmi.promo_at(*hdmi._promo_box(3)[:2]) == 3
 
-    def centre(sq, flip=False):
-        x, y = hdmi._xy(sq, flip)
-        return ("click", x + 38, y + 38)
+    def at(kind, sq):
+        x, y = hdmi._xy(sq, False)
+        return (kind, x + 38, y + 38)
+
+    def tap(*squares):  # button down and up on each square
+        return [at(k, sq) for sq in squares for k in ("click", "release")]
+
+    def drag(a, b):
+        return [at("click", a), at("release", b)]
 
     class Ui(Screen):  # also checks that update()'s patches give the same picture as a full redraw
         def __init__(self):
             Screen.__init__(self)
-            self.img, self.state, self.updates = None, None, 0
+            self.img, self.state, self.updates, self.carried = None, None, 0, []
+
+        def carry(self, piece):
+            self.carried.append(piece)
 
         def __call__(self, state):
             Screen.__call__(self, state)
@@ -375,8 +384,18 @@ if show:
 
     e2, e4 = 12, 28
     # pick up e2, put it back, click empty e4, pick up e2 again, click off the board (kept), e4
-    m, g, ui = human(engine.START_FEN, centre(e2), centre(e2), centre(e4), centre(e2), ("click", 1000, 10), centre(e4))
-    assert m == "e2e4" and g.state["sel"] is None and ui.updates == 3  # e4 and off-board clicks change nothing
+    m, g, ui = human(engine.START_FEN, *tap(e2, e2, e4, e2) + [("click", 1000, 10), ("release", 1000, 10)] + tap(e4))
+    assert m == "e2e4" and g.state["sel"] is None and g.state["lift"] is None and ui.carried[-1] is None
+    # drag e2 to e4; a drop on an illegal square puts the piece back, still picked up
+    m, g, ui = human(engine.START_FEN, *drag(e2, e4))
+    assert m == "e2e4" and ui.carried == [0, None, None] and g.state["lift"] is None, ui.carried
+    g._apply(next(x for x in engine.legal_moves(g.pos) if engine.uci(x) == m))
+    assert ui.slides == 0  # dropped in place: no slide
+    m, g, ui = human(engine.START_FEN, *drag(e2, 36) + tap(e4))
+    g._apply(next(x for x in engine.legal_moves(g.pos) if engine.uci(x) == m))
+    assert m == "e2e4" and ui.slides == 1  # clicked: slides
+    m, _, _ = human(engine.START_FEN, *drag(e2, 36) + drag(e2, e2) + tap(6) + drag(6, 21))  # drop back on itself: let go
+    assert m == "g1f3"
     # first arrow shows the frame on e2
     m, _, _ = human(engine.START_FEN, ("key", "up"), ("key", "enter"), ("key", "up"), ("key", "up"), ("key", "enter"))
     assert m == "e2e4"
@@ -384,17 +403,18 @@ if show:
                     ("key", "up"), ("key", "up"), ("key", "enter"), flip=True)  # black at the bottom: up is towards rank 1
     assert m == "e7e5"
     m, _, _ = human("4k3/8/8/8/8/5N2/8/4K1N1 w - -", ("key", "down"), ("key", "up"), ("key", "right"), ("key", "enter"),
-                    ("key", "back"), ("key", "enter"), centre(38))  # Esc drops the f3 knight, Enter picks it up again
+                    ("key", "back"), ("key", "enter"), *tap(38))  # Esc drops the f3 knight, Enter picks it up again
     assert m == "f3g5", m
     PR = "4k3/P7/8/8/8/8/8/4K3 w - -"
     a7, a8 = 48, 56
-    for events, want in (((("key", "n"),), "a7a8n"), ((("key", "right"), ("key", "enter")), "a7a8r"),
-                         ((("click",) + hdmi._promo_box(2)[:2],), "a7a8b"),
-                         ((("key", "back"), centre(a7), centre(a8), ("key", "enter")), "a7a8q")):
-        m, g, ui = human(PR, centre(a7), centre(a8), *events)
+    for start, events, want in ((tap(a7, a8), [("key", "n")], "a7a8n"),
+                                (drag(a7, a8), [("key", "right"), ("key", "enter")], "a7a8r"),
+                                (tap(a7, a8), [("click",) + hdmi._promo_box(2)[:2]], "a7a8b"),
+                                (tap(a7, a8), [("key", "back")] + drag(a7, a8) + [("key", "enter")], "a7a8q")):
+        m, g, ui = human(PR, *start + events)
         assert m == want and not g.state.get("promo"), (m, want)
     try:
-        human(engine.START_FEN, centre(e2), ("rclick", 0, 0), ("key", "back"))
+        human(engine.START_FEN, *tap(e2) + [("rclick", 0, 0), ("key", "back")])
         raise AssertionError("Esc should leave the game")
     except KeyboardInterrupt:
         pass
@@ -430,7 +450,7 @@ if show:
     import numpy as np
 
     out = object.__new__(hdmi.HdmiOut)
-    out.lock, out.order, out.ptr, out._ptr_at, out.state = threading.RLock(), (0, 1, 2), None, None, None
+    out.lock, out.order, out.ptr, out.carried, out._drawn, out.state = threading.RLock(), (0, 1, 2), None, None, [], None
     out.clean = hdmi.draw_lobby({}).copy()
     out.fb = out.clean.copy()
     out.pointer(100, 100)
@@ -442,5 +462,16 @@ if show:
     assert (out.fb[102, 101] == 255).all() and (out.clean[102, 101] == 7).all()
     out.pointer(300, 300)
     assert (out.fb[90:110, 90:110] == 7).all()
-    print("PASS physical promotion, lobby mouse, pointer")
+    box = slice(300 - 38, 300 + 38), slice(300 - 38, 300 - 1)  # left half of the carried piece, clear of the arrow
+    out.carry(4)  # a white queen follows the pointer
+    assert (out.fb[box] != out.clean[box]).any()
+    out.pointer(5, 5)  # partly off screen
+    assert (out.fb[box] == out.clean[box]).all()
+    out.patch(0, 0, np.full((20, 20, 3), 9, np.uint8))  # blended once, not again on every patch
+    once = out.fb[:60, :60].copy()
+    out.patch(0, 0, np.full((20, 20, 3), 9, np.uint8))
+    assert (out.fb[:60, :60] == once).all()
+    out.carry(None)
+    assert (out.fb[30:60, :60] == out.clean[30:60, :60]).all()
+    print("PASS physical promotion, lobby mouse, pointer, dragged piece")
 print("ALL PASS")
