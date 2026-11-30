@@ -139,6 +139,11 @@ Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikim
   the colours rotated, more so after each such reload, until the board is rebooted. `HdmiOut` stops the
   VDMA at exit and `ChessHW` stops one left running by a killed process; `ChessHW` prints a warning if
   the FIFO already holds stale words. `HdmiOut.status()` (bridge locked / FIFO flags) does not see this fault.
+- **A move was not picked up?** Board games from the lobby append every reed change to `board.log` next
+  to `games.jsonl`, as the squares that differ from the position (`-e2 +e4`), with timestamps. The log
+  also has the FPGA's expected squares and each accepted move. A square that keeps coming and going
+  within milliseconds is a flickering reed. One that never shows up is a dead reed or a magnet off the
+  sensor.
 - **Captures: lift the captured piece first.** Reeds report only which squares are
   occupied. A piece that is merely lifted looks the same as that piece capturing
   something, so a capture is accepted only after the target square has been seen empty.

@@ -195,7 +195,12 @@ def main():
             you_white = c == 0 or (c == 2 and random.random() < 0.5)
             players = (None, LEVELS[lv]) if you_white else (LEVELS[lv], None)
             hw.live = board  # reeds + LEDs for a board game, the typed board otherwise
-            g = (Game if board else Keyboard)(hw, white=players[0], black=players[1], show=out, inp=inp)
+            log = None
+            if board:  # every reed change, to find moves that were not picked up
+                log = open(os.path.join(os.path.dirname(path), "board.log"), "a")
+                log.write("\n=== %s  you (%s) vs %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"),
+                                                      "white" if you_white else "black", LEVELS[lv]["name"]))
+            g = (Game if board else Keyboard)(hw, white=players[0], black=players[1], show=out, inp=inp, log=log)
             say("You play %s against %s. %s" % (
                 "white" if you_white else "black", label(LEVELS[lv]),
                 "Set up the pieces on the board; Ctrl-C or Esc stops the game." if board
@@ -213,12 +218,15 @@ def main():
             result = g.play()
         except KeyboardInterrupt:  # an unfinished game is not recorded
             hw.mmio.write(CTRL, ABORT)  # a PL search may still be running; START is ignored while busy
+            g._note("stopped")
             print("\nstopped")
             continue
         finally:
             if hw.live:
                 hw.leds([0] * 64)
                 hw.live = False
+            if g.log:
+                g.log.close()
         save(path, g.record)
         print("Game over: %s (%s). Any key or click for the lobby." % (result, g.record["reason"]))
         inp.clear()

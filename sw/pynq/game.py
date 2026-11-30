@@ -121,6 +121,11 @@ def think(hw, pos, max_depth=16, budget_s=5.0, on_depth=None, exact=False):
     return info
 
 
+def diff(occ, ref):
+    """Squares where occupancy occ differs from ref: '+e4' occupied only in occ, '-e2' only in ref."""
+    return " ".join(("+" if occ >> sq & 1 else "-") + engine._sq(sq) for sq in range(64) if (occ ^ ref) >> sq & 1)
+
+
 def candidates(pos):
     """{occupancy after the move: [moves]}.
 
@@ -154,7 +159,7 @@ class Game:
     a human (white if human_white) against the full engine limited by max_depth and budget_s."""
 
     def __init__(self, hw, human_white=True, max_depth=16, budget_s=5.0, show=None, compare_sw=True,
-                 white=None, black=None, rng=None, inp=None):
+                 white=None, black=None, rng=None, inp=None, log=None):
         if white is None and black is None:
             full = dict(name="FPGA", elo=0, depth=max_depth, budget_s=budget_s, noise=0, blunder=0.0)
             white, black = (None, full) if human_white else (full, None)
@@ -162,6 +167,7 @@ class Game:
         self.human_white = white is None
         self.show = show or (lambda state: None)
         self.inp = inp  # usb_input.Input: USB keyboard and mouse, or None
+        self.log, self._logged, self._t0 = log, None, time.monotonic()  # board log (text file) or None
         self.compare_sw = compare_sw
         self.rng = rng or random.Random()
         self.pos = engine.fen()
@@ -235,10 +241,25 @@ class Game:
         self._ui(promo=None)
         return None
 
+    def _occ(self, phase):
+        """Read the reeds. With a board log, every change is written with how the board differs from
+        the position (+e4 = a piece the position does not have there, -e2 = a missing piece), so a
+        flickering or dead reed shows up as a square that keeps coming and going or never appears."""
+        occ = self.hw.occupancy()
+        if self.log and occ != self._logged:
+            self._logged = occ
+            self._note("%-7s %s" % (phase, diff(occ, self.pos.occ()) or "= position"))
+        return occ
+
+    def _note(self, text):
+        if self.log:
+            self.log.write("%8.3f  %s\n" % (time.monotonic() - self._t0, text))
+            self.log.flush()
+
     def _wait_board(self, want, colours):
         """Block until the board shows occupancy `want`; wrong squares glow red."""
         while True:
-            occ = self.hw.occupancy()
+            occ = self._occ("setup")
             if occ == want:
                 return
             self.hw.leds([RED if (occ ^ want) >> sq & 1 else colours[sq] for sq in range(64)])
@@ -248,9 +269,9 @@ class Game:
         cand, base = candidates(self.pos), self.pos.occ()
         legal = engine.legal_moves(self.pos)
         king = (self.pos.bb[self.pos.side * 6 + 5]).bit_length() - 1
-        last, since, touched, ask = None, time.monotonic(), 0, []
+        last, since, touched, ask, warned = None, time.monotonic(), 0, [], None
         while True:
-            occ = self.hw.occupancy()
+            occ = self._occ("you")
             now = time.monotonic()
             if occ != last:
                 last, since = occ, now
@@ -267,6 +288,8 @@ class Game:
                 # while, ask which piece was taken: the candidates glow orange until the player
                 # lifts and replaces the piece on the capture square.
                 if still >= ILLEGAL_S:
+                    if not ask:
+                        self._note("capture unclear: lift and put back the piece on the orange square")
                     ask, touched = cand[occ], 0
             leds = [0] * 64
             if engine.in_check(self.pos):
@@ -280,6 +303,9 @@ class Game:
                     if m & 63 == sq:
                         leds[m >> 6 & 63] = DIM_GREEN
             elif occ != base and still >= ILLEGAL_S:  # not a legal move: blink what differs
+                if warned != occ:
+                    warned = occ
+                    self._note("no legal move matches this board for %.1f s (blinking red)" % still)
                 if int(now * 2) & 1:
                     for sq in range(64):
                         if (occ ^ base) >> sq & 1:
@@ -313,9 +339,10 @@ class Game:
             _, _, n = engine.search(self.pos, min(info["depth"], 5))
             self._publish(sw_nps=n / max(time.perf_counter() - t, 1e-9))
         after = engine.make(self.pos, m)
+        self._note("FPGA plays %s; the board must become: %s" % (engine.uci(m), diff(after.occ(), self.pos.occ())))
         # Wait for the human to carry out the move; anything else that differs is not red here
         # because pieces are in the air while they do it.
-        while self.hw.occupancy() != after.occ():
+        while self._occ("fpga") != after.occ():
             self.hw.leds(leds)
             self.idle()
         return m
@@ -342,6 +369,7 @@ class Game:
         self.halfmove = 0 if reset else self.halfmove + 1
         self.moves.append(engine.san(p, m))
         self.uci.append(engine.uci(m))
+        self._note("move %d: %s" % (len(self.uci), engine.uci(m)))
         self.pos = engine.make(p, m)
         self.reps[engine.hash_of(self.pos)] += 1
         self.state.update(last=m, badge=None)  # shown by the next _publish (your move / thinking / game over)
@@ -411,6 +439,7 @@ class Game:
                 self._apply(self._engine_move())
                 continue
             result, reason = over
+            self._note("game over %s (%s)" % (result, reason))
             self._publish(status="game over " + result, reason=reason)
             w, b = self.players
             if result == "1/2-1/2":

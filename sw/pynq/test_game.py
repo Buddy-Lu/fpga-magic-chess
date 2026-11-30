@@ -135,6 +135,24 @@ for i in range(6):
         results.append("unfinished")
     assert g.hw.board == g.pos.occ()
 print("PASS 6 games:", results)
+
+# 4b. Board log: every reed change against the position, the FPGA's expected squares, the moves.
+import io
+
+assert game.diff(engine.fen().occ(), engine.fen().occ()) == ""
+assert game.diff(engine.fen().occ() & ~(1 << 12) | 1 << 28, engine.fen().occ()) == "-e2 +e4"
+random.seed(2)
+buf = io.StringIO()
+g = Robot(SimHW(), human_white=True, max_depth=2, budget_s=0.2, compare_sw=False, log=buf)
+try:
+    g.play()
+except Stop:
+    pass
+text = buf.getvalue()
+assert "setup   = position" in text and "move 1: " in text and "FPGA plays " in text, text[:500]
+assert any(line.split()[1] == "you" and line.split()[2][0] in "+-" for line in text.splitlines()), text[:500]
+assert all(float(line.split()[0]) >= 0 for line in text.splitlines())
+print("PASS board log (%d lines)" % len(text.splitlines()))
 if show:
     assert len(frames) > 100 and (frames[0] != frames[-1]).any()
     for s, want in ((0, "+0.00"), (-35, "-0.35"), (29999, "+M1"), (29997, "+M2"), (-29998, "-M1")):
