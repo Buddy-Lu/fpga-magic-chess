@@ -1,9 +1,12 @@
-"""Human vs FPGA before the physical board exists: moves are typed, the PL searches, HDMI shows the game.
+"""Human vs FPGA on the screen only: the PL searches, HDMI shows the game.
 
     sudo python3 play_keyboard.py [white|black] [max depth]
 
-Moves are typed as from-square to-square (e2e4, e1g1 to castle, e7e8n to underpromote).
+Moves are typed as from-square to-square (e2e4, e1g1 to castle, e7e8n to underpromote), or made
+with a USB mouse / keyboard on the PYNQ (usb_input.py).
 """
+import os
+import select
 import sys
 
 import engine
@@ -49,20 +52,95 @@ class Keyboard(Game):
             self.hw.board = engine.make(self.pos, self.state["last"]).occ()
 
     def _human_move(self):
-        legal = {engine.uci(m): m for m in engine.legal_moves(self.pos)}
+        """A move typed in the terminal, or with the USB mouse (click the piece, then where it goes)
+        or keyboard (arrows move the white frame, Enter picks up / puts down, Esc drops the piece)."""
+        legal = engine.legal_moves(self.pos)
+        if self.inp is None:
+            while True:
+                try:
+                    s = input("your move: ")
+                except EOFError:
+                    s = None
+                m = self._typed(s, legal)
+                if m:
+                    return m
+        term = os.name == "posix" and sys.stdin.isatty()
+        if term:
+            print("your move: ", end="", flush=True)
+        self.inp.clear()  # clicks made while the FPGA was thinking
         while True:
-            try:
-                s = input("your move: ").strip().lower()
-            except EOFError:
-                s = "quit"
-            if s == "quit":
-                raise SystemExit
-            if s == "resign":
-                raise game.Resign
-            m = legal.get(s) or legal.get(s + "q")
-            if m:
-                return m
-            print("not legal here. Legal:", " ".join(sorted(legal)))
+            if term and select.select([sys.stdin], [], [], 0)[0]:
+                m = self._typed(sys.stdin.readline() or None, legal)
+                if m:
+                    self.state.update(sel=None, targets=())
+                    return m
+                print("your move: ", end="", flush=True)
+            ev = self.inp.get(0.05)
+            before = [self.state.get(k) for k in ("sel", "targets", "cur")]
+            while ev:  # everything queued, then one redraw
+                m = self._handle(ev, legal)
+                if m:
+                    return m
+                ev = self.inp.get()
+            if before != [self.state.get(k) for k in ("sel", "targets", "cur")]:
+                self._ui()
+
+    def _typed(self, s, legal):
+        """The legal move typed as s (None at the end of input), else None."""
+        s = "quit" if s is None else s.strip().lower()
+        if s == "quit":
+            raise SystemExit
+        if s == "resign":
+            raise game.Resign
+        by = {engine.uci(m): m for m in legal}
+        m = by.get(s) or by.get(s + "q")
+        if not m:
+            print("not legal here. Legal:", " ".join(sorted(by)))
+        return m
+
+    def _handle(self, ev, legal):
+        """One USB event; the move once one is made. Only self.state changes, the caller redraws."""
+        st = self.state
+        if ev[0] == "click":
+            from hdmi import square_at
+
+            st["cur"] = None  # the keyboard frame goes away while the mouse is used
+            sq = square_at(ev[1], ev[2], st["flip"])
+            return None if sq is None else self._select(sq, legal)
+        k = ev[1] if ev[0] == "key" else "back" if ev[0] == "rclick" else None
+        if k in ("up", "down", "left", "right"):
+            cur = st.get("cur")
+            if cur is None:  # first arrow: the frame appears on the picked-up piece, or on the e-pawn
+                cur = st.get("sel")
+                st["cur"] = (12 if self.pos.side == 0 else 52) if cur is None else cur
+            else:
+                df, dr = {"left": (-1, 0), "right": (1, 0), "up": (0, 1), "down": (0, -1)}[k]
+                if st["flip"]:
+                    df, dr = -df, -dr
+                st["cur"] = min(max((cur >> 3) + dr, 0), 7) * 8 + min(max((cur & 7) + df, 0), 7)
+        elif k == "enter" and st.get("cur") is not None:
+            return self._select(st["cur"], legal)
+        elif k == "back":
+            if st.get("sel") is None:
+                raise KeyboardInterrupt  # Esc with nothing picked up leaves the game
+            st.update(sel=None, targets=())
+        return None
+
+    def _select(self, sq, legal):
+        """Square sq clicked: pick up a piece, put the picked-up one down, or let go. A move or None."""
+        st = self.state
+        sel = st.get("sel")
+        to = [m for m in legal if m & 63 == sel and m >> 6 & 63 == sq] if sel is not None else []
+        if to:
+            m = to[0] if len(to) == 1 else self._promote(sorted(to, key=lambda m: -(m >> 12)))
+            st.update(sel=None, targets=())
+            return m  # None if the promotion picker was left with Esc
+        dests = sorted({m >> 6 & 63 for m in legal if m & 63 == sq})
+        if dests and sq != sel:
+            st.update(sel=sq, targets=tuple(dests))
+        else:
+            st.update(sel=None, targets=())
+        return None
 
     def _engine_move(self):
         m = super()._engine_move()
@@ -75,11 +153,13 @@ class Keyboard(Game):
 
 if __name__ == "__main__":
     from hdmi import HdmiOut
+    from usb_input import Input
 
     white = not (len(sys.argv) > 1 and sys.argv[1].startswith("b"))
     depth = int(sys.argv[2]) if len(sys.argv) > 2 else 6
     hw = NoBoard("/home/xilinx/magic_chess/magic_chess.bit" if len(sys.argv) < 4 else sys.argv[3])
-    print("You play %s. Type moves like e2e4; resign, or quit to stop." % ("white" if white else "black"))
-    result = Keyboard(hw, human_white=white, max_depth=depth, show=HdmiOut(hw.ol)).play()
+    print("You play %s. Type moves like e2e4 or use the mouse; resign, or quit to stop." % ("white" if white else "black"))
+    out = HdmiOut(hw.ol)
+    result = Keyboard(hw, human_white=white, max_depth=depth, show=out, inp=Input(out)).play()
     print("Game over:", result)
     input("Enter to switch the screen off ")

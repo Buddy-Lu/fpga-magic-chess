@@ -302,4 +302,145 @@ if show:
     frame = hdmi.draw(dict(after, status="game over 1/2-1/2", reason="repetition", players=("Club ≈1200", "Max"),
                            humans=(False, False)))
     print("PASS slides and lobby frame")
+
+# 11. USB keyboard and mouse: raw events become queued events and a pointer that stays on screen.
+import usb_input
+
+u = usb_input.Input(start=False)
+for t, c, v in ((2, 0, -5000), (2, 1, 30), (1, 0x110, 1), (1, 0x110, 0), (1, 0x111, 1), (1, 103, 1), (1, 103, 2),
+                (1, 103, 0), (1, 49, 1), (1, 1, 1), (2, 8, 1), (1, 999, 1)):
+    u.feed(t, c, v)
+assert (u.x, u.y) == (0, 360 + 30 * usb_input.SPEED)
+got = [u.get() for _ in range(8)]
+assert got == [("click", 0, 405), ("rclick", 0, 405), ("key", "up"), ("key", "up"), ("key", "n"), ("key", "back"),
+               ("wheel", -1), None], got
+assert usb_input.EVENT.size in (16, 24)
+print("PASS usb events")
+
+
+class FakeInp:  # scripted USB events, each arriving on its own (get without a timeout finds nothing queued)
+    def __init__(self, *events):
+        self.events = list(events)
+
+    def get(self, timeout=0):
+        return self.events.pop(0) if self.events and timeout else None
+
+    def connected(self):
+        return True
+
+    def pending(self):
+        return bool(self.events)
+
+    def clear(self):
+        pass
+
+
+if show:
+    # 12. Screen game: click / arrow keys make moves, the promotion picker, Esc leaves.
+    for flip in (False, True):
+        for sq in range(64):
+            x, y = hdmi._xy(sq, flip)
+            assert hdmi.square_at(x + 5, y + 70, flip) == sq
+    assert hdmi.square_at(0, 0, False) is None and hdmi.promo_at(*hdmi._promo_box(3)[:2]) == 3
+
+    def centre(sq, flip=False):
+        x, y = hdmi._xy(sq, flip)
+        return ("click", x + 38, y + 38)
+
+    class Ui(Screen):  # also checks that update()'s patches give the same picture as a full redraw
+        def __init__(self):
+            Screen.__init__(self)
+            self.img, self.state, self.updates = None, None, 0
+
+        def __call__(self, state):
+            Screen.__call__(self, state)
+            self.img, self.state = hdmi.draw(state).copy(), dict(state)
+
+        def update(self, state):
+            for x, y, pix in hdmi.ui_patches(self.state, state):
+                self.img[y:y + pix.shape[0], x:x + pix.shape[1]] = pix
+            self.state = dict(state)
+            self.updates += 1
+            full = hdmi.draw(state)
+            b = slice(hdmi.Y0, hdmi.Y0 + 8 * hdmi.SQ), slice(hdmi.X0, hdmi.X0 + 8 * hdmi.SQ)
+            assert (self.img[b] == full[b]).all()
+
+    def human(fen, *events, flip=False):
+        ui = Ui()
+        g = Keyboard(SimHW(), white=None if not flip else game.LEVELS[0], black=game.LEVELS[0] if not flip else None,
+                     show=ui, inp=FakeInp(*events))
+        g.pos = engine.fen(fen)
+        g._publish(status="your move")
+        return engine.uci(g._human_move()), g, ui
+
+    e2, e4 = 12, 28
+    # pick up e2, put it back, click empty e4, pick up e2 again, click off the board (kept), e4
+    m, g, ui = human(engine.START_FEN, centre(e2), centre(e2), centre(e4), centre(e2), ("click", 1000, 10), centre(e4))
+    assert m == "e2e4" and g.state["sel"] is None and ui.updates == 3  # e4 and off-board clicks change nothing
+    # first arrow shows the frame on e2
+    m, _, _ = human(engine.START_FEN, ("key", "up"), ("key", "enter"), ("key", "up"), ("key", "up"), ("key", "enter"))
+    assert m == "e2e4"
+    m, _, _ = human("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -", ("key", "up"), ("key", "enter"),
+                    ("key", "up"), ("key", "up"), ("key", "enter"), flip=True)  # black at the bottom: up is towards rank 1
+    assert m == "e7e5"
+    m, _, _ = human("4k3/8/8/8/8/5N2/8/4K1N1 w - -", ("key", "down"), ("key", "up"), ("key", "right"), ("key", "enter"),
+                    ("key", "back"), ("key", "enter"), centre(38))  # Esc drops the f3 knight, Enter picks it up again
+    assert m == "f3g5", m
+    PR = "4k3/P7/8/8/8/8/8/4K3 w - -"
+    a7, a8 = 48, 56
+    for events, want in (((("key", "n"),), "a7a8n"), ((("key", "right"), ("key", "enter")), "a7a8r"),
+                         ((("click",) + hdmi._promo_box(2)[:2],), "a7a8b"),
+                         ((("key", "back"), centre(a7), centre(a8), ("key", "enter")), "a7a8q")):
+        m, g, ui = human(PR, centre(a7), centre(a8), *events)
+        assert m == want and not g.state.get("promo"), (m, want)
+    try:
+        human(engine.START_FEN, centre(e2), ("rclick", 0, 0), ("key", "back"))
+        raise AssertionError("Esc should leave the game")
+    except KeyboardInterrupt:
+        pass
+    print("PASS mouse and keyboard moves, promotion picker")
+
+    # 13. Physical board: the reeds see a promotion, the picker asks which piece.
+    class Promo(game.Game):
+        def idle(self):
+            self.hw.board = engine.make(self.pos, self.todo).occ()
+
+    for events, want in (((("key", "n"),), "a7a8n"), ((), "a7a8q")):
+        g = Promo(SimHW(), white=None, black=game.LEVELS[0], show=Ui(), inp=FakeInp(*events) if events else None)
+        g.pos = engine.fen(PR)
+        g._publish(status="your move")
+        g.todo = next(m for m in engine.legal_moves(g.pos) if engine.uci(m) == "a7a8q")
+        g.hw.board = g.pos.occ()
+        assert engine.uci(g._human_move()) == want
+
+    # 14. Lobby: click an item, wheel, right click.
+    v = dict(items=lobby.MENU, sel=0)
+    x, y = 60, 382 + 2 * 42 + 10
+    assert hdmi.menu_at(v, x, y) == 2 and hdmi.menu_at(v, 10, y) is None and hdmi.menu_at(v, x, 382 + 40) is None
+    keys()
+    assert lobby.menu(lambda v: None, {}, ["Lobby"], lobby.MENU, inp=FakeInp(("click", x, y))) == 2
+    assert lobby.menu(lambda v: None, {}, ["Lobby"], lobby.MENU, inp=FakeInp(("wheel", 1), ("key", "enter"))) == 1
+    assert lobby.menu(lambda v: None, {}, ["Lobby"], lobby.MENU, inp=FakeInp(("key", "s"), ("key", "s"), ("key", "w"),
+                                                                             ("key", "enter"))) == 1
+    assert lobby.menu(lambda v: None, {}, ["Lobby"], lobby.MENU, inp=FakeInp(("rclick", 0, 0))) is None
+
+    # 15. Pointer: drawn over the frame, and what was under it comes back when it moves.
+    import threading
+
+    import numpy as np
+
+    out = object.__new__(hdmi.HdmiOut)
+    out.lock, out.order, out.ptr, out._ptr_at, out.state = threading.RLock(), (0, 1, 2), None, None, None
+    out.clean = hdmi.draw_lobby({}).copy()
+    out.fb = out.clean.copy()
+    out.pointer(100, 100)
+    assert (out.fb[100, 100] == 0).all() and (out.fb[102, 101] == 255).all()
+    out.pointer(hdmi.W - 3, hdmi.H - 2)  # clipped at the corner
+    assert (out.fb[:200, :200] == out.clean[:200, :200]).all() and (out.fb[hdmi.H - 2, hdmi.W - 3] == 0).all()
+    out.pointer(100, 100)
+    out.patch(90, 90, np.full((20, 20, 3), 7, np.uint8))  # a patch under the pointer keeps the pointer on top
+    assert (out.fb[102, 101] == 255).all() and (out.clean[102, 101] == 7).all()
+    out.pointer(300, 300)
+    assert (out.fb[90:110, 90:110] == 7).all()
+    print("PASS physical promotion, lobby mouse, pointer")
 print("ALL PASS")

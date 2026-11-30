@@ -93,13 +93,54 @@ def _xy(sq, flip):
     return X0 + (7 - f if flip else f) * SQ, Y0 + (r if flip else 7 - r) * SQ
 
 
+def square_at(x, y, flip):
+    """Board square under screen pixel (x, y), or None."""
+    c, r = (x - X0) // SQ, (y - Y0) // SQ
+    if not (0 <= c < 8 and 0 <= r < 8):
+        return None
+    return (r if flip else 7 - r) * 8 + (7 - c if flip else c)
+
+
+PROMO = (4, 3, 2, 1)  # the promotion picker's pieces (move's promo field = piece index): Q R B N
+
+
+def _promo_box(i):
+    """Screen rectangle of choice i of the promotion picker, centred on the board."""
+    x, y = X0 + (2 + i) * SQ, Y0 + 4 * SQ - SQ // 2
+    return x, y, x + SQ, y + SQ
+
+
+def promo_at(x, y):
+    """Index into PROMO of the picker tile under (x, y), or None."""
+    for i in range(4):
+        x0, y0, x1, y1 = _promo_box(i)
+        if x0 <= x < x1 and y0 <= y < y1:
+            return i
+    return None
+
+
+def menu_at(view, x, y):
+    """Index of the lobby menu item under (x, y), or None (same layout as draw_lobby)."""
+    items, sel = view.get("items", []), view.get("sel", 0)
+    first = max(0, min(sel - 4, len(items) - 7))
+    n = (y - 382) // 42
+    if 50 <= x <= 370 and 0 <= n < 7 and (y - 382) % 42 <= 36 and first + n < len(items):
+        return first + n
+    return None
+
+
+def _colour(sq, fill=None):
+    dark = (sq + (sq >> 3)) % 2 == 0
+    if fill == "hi":
+        return DARK_HI if dark else LIGHT_HI
+    return fill or (DARK if dark else LIGHT)
+
+
 def _square(d, sq, flip, fill=None):
     """One board square with its coordinate label; fill overrides the board colour."""
     x, y = _xy(sq, flip)
     dark = (sq + (sq >> 3)) % 2 == 0
-    if fill == "hi":
-        fill = DARK_HI if dark else LIGHT_HI
-    d.rectangle([x, y, x + SQ - 1, y + SQ - 1], fill=fill or (DARK if dark else LIGHT))
+    d.rectangle([x, y, x + SQ - 1, y + SQ - 1], fill=_colour(sq, fill))
     ink = (TEXT if fill in (BLUE, CHECK) else INK) if fill else (LIGHT if dark else DARK)
     if x == X0:
         d.text((x + 4, y + 2), str((sq >> 3) + 1), font=_font(14), fill=ink)
@@ -198,8 +239,12 @@ def _base(flip):
     return img
 
 
-def _render(state, hide=()):
-    """The game screen as a PIL image; pieces on the `hide` squares are left out (slide background)."""
+def _render(state, hide=(), board_only=False):
+    """The game screen as a PIL image; pieces on the `hide` squares are left out (slide background).
+
+    Optional marks: sel (picked-up square), targets (where it can go), cur (keyboard cursor square),
+    promo ((colour, chosen index) while the promotion picker is open). board_only skips everything
+    outside the board, for redrawing a few squares."""
     flip = bool(state.get("flip"))
     img = _base(flip).copy()
     d = ImageDraw.Draw(img)
@@ -212,8 +257,20 @@ def _render(state, hide=()):
         marks = {last & 63: BLUE if pending else "hi", last >> 6 & 63: GREEN if pending else "hi"}
     if state.get("check"):
         marks[pos.bb[pos.side * 6 + 5].bit_length() - 1] = CHECK
+    if state.get("sel") is not None:
+        marks[state["sel"]] = "hi"
     for sq, colour in marks.items():
         _square(d, sq, flip, colour)
+    occ = pos.occ()
+    for sq in state.get("targets", ()):  # a dot on an empty square, a ring around a piece that can be taken
+        x, y = _xy(sq, flip)
+        c = _colour(sq, marks.get(sq))
+        dot = tuple(v * 4 // 5 for v in c)
+        if occ >> sq & 1:
+            d.ellipse([x, y, x + SQ - 1, y + SQ - 1], fill=dot)
+            d.ellipse([x + 7, y + 7, x + SQ - 8, y + SQ - 8], fill=c)
+        else:
+            d.ellipse([x + SQ // 2 - 12, y + SQ // 2 - 12, x + SQ // 2 + 12, y + SQ // 2 + 12], fill=dot)
     for i in range(12):
         b = pos.bb[i]
         while b:
@@ -221,6 +278,25 @@ def _render(state, hide=()):
             if sq not in hide:
                 _paste(img, i, _xy(sq, flip))
             b &= b - 1
+    if state.get("cur") is not None:  # 4 px frame (Pillow 5.1 has no outline width)
+        x, y = _xy(state["cur"], flip)
+        for r in ([x, y, x + SQ - 1, y + 3], [x, y + SQ - 4, x + SQ - 1, y + SQ - 1],
+                  [x, y, x + 3, y + SQ - 1], [x + SQ - 4, y, x + SQ - 1, y + SQ - 1]):
+            d.rectangle(r, fill=TEXT)
+    if state.get("promo"):
+        colour, chosen = state["promo"]
+        box = (X0, Y0, X0 + 8 * SQ, Y0 + 8 * SQ)
+        img.paste(Image.blend(img.crop(box), Image.new("RGB", (8 * SQ, 8 * SQ)), 0.5), box[:2])
+        x0, y0, _, _ = _promo_box(0)
+        _round(d, x0 - 16, y0 - 48, x0 + 4 * SQ + 16, y0 + SQ + 44, PANEL, 8)
+        _text(d, (X0 + 4 * SQ, y0 - 26), "Promote to", _font(18), TEXT, "mm")
+        for i, kind in enumerate(PROMO):
+            x, y, x1, y1 = _promo_box(i)
+            _round(d, x + 3, y, x1 - 3, y1 - 1, ACCENT if i == chosen else LIGHT, 6)
+            _paste(img, colour * 6 + kind, (x, y))
+            _text(d, ((x + x1) // 2, y1 + 20), "QRBN"[i], _font(15), TEXT if i == chosen else FAINT, "mm")
+    if board_only:
+        return img
 
     # Player bars: the side at the bottom of the board is the one the board is turned towards.
     _player_bar(img, d, 8, 0 if flip else 1, state)
@@ -289,6 +365,23 @@ def draw(state, hide=()):
     return np.asarray(_render(state, hide))
 
 
+def _marks(state, sq):
+    return sq == state.get("sel"), sq in state.get("targets", ()), sq == state.get("cur")
+
+
+def ui_patches(old, new):
+    """Rectangles (x, y, pixels) that turn the frame of `old` into `new` when they differ only in
+    sel / targets / cur / promo: the changed squares, or the whole board for the promotion picker."""
+    flip = bool(new.get("flip"))
+    if old.get("promo") != new.get("promo"):
+        return [(X0, Y0, np.asarray(_render(new, board_only=True).crop((X0, Y0, X0 + 8 * SQ, Y0 + 8 * SQ))))]
+    dirty = [sq for sq in range(64) if _marks(old, sq) != _marks(new, sq)]
+    if not dirty:
+        return []
+    img = _render(new, board_only=True)
+    return [(x, y, np.asarray(img.crop((x, y, x + SQ, y + SQ)))) for x, y in (_xy(sq, flip) for sq in dirty)]
+
+
 def slide(before, after, move, steps=12):
     """Rectangles (x, y, pixels) that slide the moved piece(s) of `move` over the frame of `before`
     until the board looks like `after`; each is at most about 2 x 2 squares."""
@@ -350,7 +443,7 @@ def draw_lobby(view):
         _round(d, 50, y, 370, y + 36, ACCENT if on else ROW, 6)
         _text(d, (68, y + 18), "%d" % (i + 1), _font(14), TEXT if on else FAINT, "lm")
         _text(d, (92, y + 18), items[i], _font(18), TEXT, "lm")
-    _text(d, (50, H - 30), view.get("hint", "↑ ↓ choose    Enter select    q back"), _font(14, bold=False), FAINT)
+    _text(d, (50, H - 30), view.get("hint", "↑ ↓ choose    Enter or click select    Esc back"), _font(14, bold=False), FAINT)
 
     # Right panel (x 400..1250): stats and recent games.
     st, L, R = view.get("stats", {}), 430, W - 60
@@ -405,21 +498,50 @@ def _vdma_channel(ol):
         return AxiVDMA.MM2SChannel(ip, ip.mm2s_introut)
 
 
+_ARROW = """
+X
+XX
+X.X
+X..X
+X...X
+X....X
+X.....X
+X......X
+X.......X
+X........X
+X.....XXXXX
+X..X..X
+X.X X..X
+XX  X..X
+X    X..X
+     X..X
+      XX"""
+# Mouse pointer: 0 clear, 1 black outline, 2 white fill.
+ARROW = np.array([[" X.".index(c) for c in row.ljust(11)] for row in _ARROW.strip("\n").split("\n")], np.uint8)
+
+
 class HdmiOut:
     """show-callback for Game: Game(hw, show=HdmiOut(hw.ol)).
 
     out is the magic_chess overlay (video timing is fixed at 720p in the block design), or a pynq
     HDMI output that sets its own timing, e.g. BaseOverlay("base.bit").video.hdmi_out, which shows
     the screen on the stock base overlay.
+
+    Small changes (piece slides, selection marks, the mouse pointer) are written into the frame on
+    the screen; `clean` keeps that frame without the pointer so the pointer can be moved.
     """
 
     STEP_S = 0.02  # pause between slide steps; a slide is 12 steps
 
     def __init__(self, out):
+        import threading
+
         from pynq.lib.video import PIXEL_RGB, VideoMode
 
         mode = VideoMode(W, H, 24)
-        self._gpio, self.fb = None, None
+        self._gpio, self.fb, self.clean, self.state = None, None, None, None
+        self.lock = threading.RLock()  # the input thread moves the pointer
+        self.ptr, self._ptr_at = None, None
         if hasattr(out, "ip_dict"):
             self.ch, self.order = _vdma_channel(out), CHANNEL_ORDER
             if "video_status" in out.ip_dict:
@@ -437,9 +559,11 @@ class HdmiOut:
     def close(self):
         """Stop the output. Must happen before the bitstream is reloaded (see chess_hw._quiesce_video);
         registered with atexit so a normal exit, quit or Ctrl-C does it."""
-        if self.ch is not None:
-            ch, self.ch = self.ch, None
-            ch.stop()  # waits until the VDMA has halted
+        with self.lock:
+            self.fb = None
+            if self.ch is not None:
+                ch, self.ch = self.ch, None
+                ch.stop()  # waits until the VDMA has halted
 
     def status(self):
         """(locked, disturbed) from the stream-to-video bridge, or None if the bitstream has no status port.
@@ -455,27 +579,81 @@ class HdmiOut:
         return bool(self._gpio.read(0) & 1), changed
 
     def frame(self, img):
-        frame = self.ch.newframe()
-        frame[:] = img if self.order == (0, 1, 2) else img[..., self.order]
-        self.ch.writeframe(frame)
-        self.fb = frame
+        img = np.array(img if self.order == (0, 1, 2) else img[..., self.order])
+        with self.lock:
+            if self.ch is None:
+                return
+            frame = self.ch.newframe()
+            frame[:] = img
+            self.clean = img
+            self._ptr_at = None
+            self._stamp(frame)
+            self.ch.writeframe(frame)
+            self.fb = frame
 
     def __call__(self, state):
         self.frame(draw(state))
+        self.state = dict(state)
 
     def lobby(self, view):
         self.frame(draw_lobby(view))
+        self.state = None
+
+    def update(self, state):
+        """Redraw only what changed in sel / targets / cur / promo since the last game frame."""
+        if self.state is None or self.state.get("pos") is not state.get("pos"):
+            return self(state)
+        for x, y, pix in ui_patches(self.state, state):
+            self.patch(x, y, pix)
+        self.state = dict(state)
+
+    # ponytail: patch() and pointer() write into the frame the VDMA is parked on, which pynq says it
+    # owns after writeframe. If slides, marks or the pointer never show on the board, that is why:
+    # drop animate and update (Game then draws whole frames) and the pointer.
+    def patch(self, x, y, pix):
+        """Write RGB pixels at (x, y) into the frame on the screen."""
+        pix = pix if self.order == (0, 1, 2) else pix[..., self.order]
+        h, w = pix.shape[:2]
+        with self.lock:
+            if self.fb is None:
+                return
+            self.clean[y:y + h, x:x + w] = pix
+            self.fb[y:y + h, x:x + w] = pix
+            self._stamp(self.fb)  # the pointer may have been under the patch
+            self._flush()
+
+    def pointer(self, x, y):
+        """Move the mouse pointer (called by usb_input's thread)."""
+        with self.lock:
+            self.ptr = (x, y)
+            if self.fb is None:
+                return
+            if self._ptr_at is not None:  # put back what was under it
+                px, py = self._ptr_at
+                self.fb[py:py + ARROW.shape[0], px:px + ARROW.shape[1]] = \
+                    self.clean[py:py + ARROW.shape[0], px:px + ARROW.shape[1]]
+            self._stamp(self.fb)
+            self._flush()
+
+    def _stamp(self, buf):
+        if self.ptr is None:
+            return
+        x, y = self.ptr
+        a = ARROW[:H - y, :W - x]
+        region = buf[y:y + a.shape[0], x:x + a.shape[1]]
+        region[a == 1] = 0
+        region[a == 2] = 255
+        self._ptr_at = (x, y)
+
+    def _flush(self):
+        if hasattr(self.fb, "flush"):
+            self.fb.flush()
 
     def animate(self, before, after, move):
-        # ponytail: writes into the frame the VDMA is parked on, which pynq says it owns after writeframe.
-        # If the board shows no slide, drop this method: Game then only draws whole frames.
         if self.fb is None:
             return
         for x, y, pix in slide(before, after, move):
-            h, w = pix.shape[:2]
-            self.fb[y:y + h, x:x + w] = pix if self.order == (0, 1, 2) else pix[..., self.order]
-            if hasattr(self.fb, "flush"):
-                self.fb.flush()
+            self.patch(x, y, pix)
             time.sleep(self.STEP_S)
 
 

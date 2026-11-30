@@ -3,8 +3,11 @@
     sudo python3 lobby.py [bitfile]
 
 Keys in the serial / SSH terminal: up / down (or w / s), Enter, q to go back, 1-9 to pick directly.
-Moves are typed during a game (e2e4, resign). Games are appended to games.jsonl next to the bitfile.
+A USB keyboard and mouse on the PYNQ work too: arrows, Enter, Esc, click an item, wheel, right click
+to go back. Moves are typed during a game (e2e4, resign) or made with the mouse / arrows; Esc or a
+right click leaves a game. Games are appended to games.jsonl next to the bitfile.
 """
+import contextlib
 import json
 import os
 import random
@@ -17,6 +20,7 @@ from game import LEVELS, Game, label
 from play_keyboard import Keyboard, NoBoard, say
 
 MENU = ["Play on board", "Play vs FPGA", "AI vs AI", "History & stats", "Quit"]
+ALIAS = {"w": "up", "k": "up", "s": "down", "j": "down", "q": "back"}
 
 
 class Watch(Keyboard):
@@ -25,7 +29,9 @@ class Watch(Keyboard):
     delay_s = 1.0
 
     def _engine_move(self):
-        time.sleep(self.delay_s)
+        end = time.monotonic() + self.delay_s
+        while time.monotonic() < end:
+            Game.idle(self)  # Esc / right click leaves
         return super()._engine_move()
 
 
@@ -82,35 +88,75 @@ def key():
     if c == b"\x03":
         raise KeyboardInterrupt
     c = c.decode(errors="ignore").lower()
-    return {"\r": "enter", "\n": "enter", "w": "up", "k": "up", "s": "down", "j": "down",
-            "q": "back", "\x7f": "back", "\x08": "back"}.get(c, c)
+    return {"\r": "enter", "\n": "enter", "\x7f": "back", "\x08": "back"}.get(c, ALIAS.get(c, c))
 
 
 def _pending():
-    return bool(select.select([sys.stdin], [], [], 0)[0])
+    return _tty() and bool(select.select([sys.stdin], [], [], 0)[0])
 
 
-def menu(show, view, crumbs, items, sel=0):
-    """Index of the chosen item, or None for back. Keys typed while the screen redraws are all applied."""
+def _tty():
+    return os.name == "posix" and sys.stdin.isatty()  # Windows calls NUL a tty
+
+
+@contextlib.contextmanager
+def cbreak():
+    """Terminal keys arrive one at a time (not per line) while menus wait for them."""
+    if not _tty():
+        yield
+        return
+    import termios
+    import tty
+
+    old = termios.tcgetattr(sys.stdin)
+    tty.setcbreak(sys.stdin)
+    try:
+        yield
+    finally:
+        termios.tcsetattr(sys.stdin, termios.TCSADRAIN, old)
+
+
+def wait(inp):
+    """Next key name (see key()) from the terminal or the USB keyboard, or a USB mouse event tuple."""
     while True:
-        show(dict(view, crumbs=crumbs, items=items, sel=sel))
-        say("\n" + " > ".join(crumbs))
-        for i, it in enumerate(items):
-            say("  %s %d. %s" % (">" if i == sel else " ", i + 1, it))
+        ev = inp.get(0.05) if inp else None
+        if ev:
+            return ALIAS.get(ev[1], ev[1]) if ev[0] == "key" else ev
+        if not inp or _pending():  # without USB input, block on the terminal as before
+            return key()
+
+
+def menu(show, view, crumbs, items, sel=0, inp=None):
+    """Index of the chosen item, or None for back. Keys typed while the screen redraws are all applied."""
+    with cbreak():
         while True:
-            k = key()
-            if k == "up":
-                sel = (sel - 1) % len(items)
-            elif k == "down":
-                sel = (sel + 1) % len(items)
-            elif k == "enter":
-                return sel
-            elif k == "back":
-                return None
-            elif k.isdigit() and 1 <= int(k) <= len(items):
-                return int(k) - 1
-            if not _pending():
-                break
+            v = dict(view, crumbs=crumbs, items=items, sel=sel)
+            show(v)
+            say("\n" + " > ".join(crumbs))
+            for i, it in enumerate(items):
+                say("  %s %d. %s" % (">" if i == sel else " ", i + 1, it))
+            while True:
+                k = wait(inp)
+                if isinstance(k, tuple):  # mouse
+                    if k[0] == "click":
+                        from hdmi import menu_at
+
+                        i = menu_at(v, k[1], k[2])
+                        if i is not None:
+                            return i
+                    k = {"rclick": "back", "wheel": "up" if k[-1] < 0 else "down"}.get(k[0], "")
+                if k == "up":
+                    sel = (sel - 1) % len(items)
+                elif k == "down":
+                    sel = (sel + 1) % len(items)
+                elif k == "enter":
+                    return sel
+                elif k == "back":
+                    return None
+                elif k.isdigit() and 1 <= int(k) <= len(items):
+                    return int(k) - 1
+                if not (_pending() or inp and inp.pending()):
+                    break
 
 
 def level_items():
@@ -119,48 +165,50 @@ def level_items():
 
 def main():
     from hdmi import HdmiOut
+    from usb_input import Input
 
     bitfile = sys.argv[1] if len(sys.argv) > 1 else "/home/xilinx/magic_chess/magic_chess.bit"
     path = os.path.join(os.path.dirname(os.path.abspath(bitfile)), "games.jsonl")
     hw = NoBoard(bitfile)
     out = HdmiOut(hw.ol)
+    inp = Input(out)
     while True:
         records = load(path)
         view = dict(stats=stats(records), recent=records[::-1][:12])
-        i = menu(out.lobby, view, ["Lobby"], MENU)
+        i = menu(out.lobby, view, ["Lobby"], MENU, inp=inp)
         if i is None or MENU[i] == "Quit":
             return
         if MENU[i] == "History & stats":
             rows = ["%s  %s vs %s  %s  %s" % (r["date"][5:], r["white"], r["black"], r["result"], r["reason"])
                     for r in records[::-1]] or ["No games yet"]
-            menu(out.lobby, view, ["Lobby", "History"], rows)
+            menu(out.lobby, view, ["Lobby", "History"], rows, inp=inp)
             continue
         if MENU[i] in ("Play on board", "Play vs FPGA"):
             board = MENU[i] == "Play on board"
             crumb = "Board" if board else "Play"
-            c = menu(out.lobby, view, ["Lobby", crumb, "Your colour"], ["White", "Black", "Random"])
+            c = menu(out.lobby, view, ["Lobby", crumb, "Your colour"], ["White", "Black", "Random"], inp=inp)
             if c is None:
                 continue
-            lv = menu(out.lobby, view, ["Lobby", crumb, "Level"], level_items(), 2)
+            lv = menu(out.lobby, view, ["Lobby", crumb, "Level"], level_items(), 2, inp=inp)
             if lv is None:
                 continue
             you_white = c == 0 or (c == 2 and random.random() < 0.5)
             players = (None, LEVELS[lv]) if you_white else (LEVELS[lv], None)
             hw.live = board  # reeds + LEDs for a board game, the typed board otherwise
-            g = (Game if board else Keyboard)(hw, white=players[0], black=players[1], show=out)
+            g = (Game if board else Keyboard)(hw, white=players[0], black=players[1], show=out, inp=inp)
             say("You play %s against %s. %s" % (
                 "white" if you_white else "black", label(LEVELS[lv]),
-                "Set up the pieces on the board; Ctrl-C stops the game." if board
-                else "Type moves like e2e4, or resign."))
+                "Set up the pieces on the board; Ctrl-C or Esc stops the game." if board
+                else "Type moves like e2e4 or use the mouse, or resign."))
         else:
-            w = menu(out.lobby, view, ["Lobby", "AI vs AI", "White"], level_items(), 2)
+            w = menu(out.lobby, view, ["Lobby", "AI vs AI", "White"], level_items(), 2, inp=inp)
             if w is None:
                 continue
-            b = menu(out.lobby, view, ["Lobby", "AI vs AI", label(LEVELS[w]) + " vs", "Black"], level_items(), 3)
+            b = menu(out.lobby, view, ["Lobby", "AI vs AI", label(LEVELS[w]) + " vs", "Black"], level_items(), 3, inp=inp)
             if b is None:
                 continue
-            g = Watch(hw, white=LEVELS[w], black=LEVELS[b], show=out)
-            say("%s vs %s. Ctrl-C stops the game." % (label(LEVELS[w]), label(LEVELS[b])))
+            g = Watch(hw, white=LEVELS[w], black=LEVELS[b], show=out, inp=inp)
+            say("%s vs %s. Ctrl-C or Esc stops the game." % (label(LEVELS[w]), label(LEVELS[b])))
         try:
             result = g.play()
         except KeyboardInterrupt:  # an unfinished game is not recorded
@@ -172,8 +220,10 @@ def main():
                 hw.leds([0] * 64)
                 hw.live = False
         save(path, g.record)
-        print("Game over: %s (%s). Any key for the lobby." % (result, g.record["reason"]))
-        key()
+        print("Game over: %s (%s). Any key or click for the lobby." % (result, g.record["reason"]))
+        inp.clear()
+        with cbreak():
+            wait(inp)
 
 
 if __name__ == "__main__":

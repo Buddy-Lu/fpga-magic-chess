@@ -151,13 +151,14 @@ class Game:
     a human (white if human_white) against the full engine limited by max_depth and budget_s."""
 
     def __init__(self, hw, human_white=True, max_depth=16, budget_s=5.0, show=None, compare_sw=True,
-                 white=None, black=None, rng=None):
+                 white=None, black=None, rng=None, inp=None):
         if white is None and black is None:
             full = dict(name="FPGA", elo=0, depth=max_depth, budget_s=budget_s, noise=0, blunder=0.0)
             white, black = (None, full) if human_white else (full, None)
         self.hw, self.players = hw, (white, black)
         self.human_white = white is None
         self.show = show or (lambda state: None)
+        self.inp = inp  # usb_input.Input: USB keyboard and mouse, or None
         self.compare_sw = compare_sw
         self.rng = rng or random.Random()
         self.pos = engine.fen()
@@ -172,12 +173,61 @@ class Game:
         self._shown = 0.0
 
     def idle(self):
+        """Wait a moment. Esc or a right click on the USB keyboard / mouse leaves the game, like Ctrl-C."""
+        while self.inp:
+            ev = self.inp.get()
+            if not ev:
+                break
+            if ev == ("key", "back") or ev[0] == "rclick":
+                raise KeyboardInterrupt
         time.sleep(POLL_S)
 
     def _publish(self, **kw):
         self.state.update(pos=self.pos, check=engine.in_check(self.pos), **kw)
         self.show(self.state)
         self._shown = time.monotonic()
+
+    def _ui(self, **kw):
+        """Selection, keyboard cursor or promotion picker changed: redraw just that if the screen can."""
+        self.state.update(kw)
+        getattr(self.show, "update", self.show)(self.state)
+
+    def _promote(self, moves):
+        """The player's choice among the promotions of one pawn move (queen first), or None for Esc /
+        right click. Without a USB keyboard or mouse it is the queen, as before."""
+        if not (self.inp and self.inp.connected()):
+            return moves[0]
+        by = {m >> 12: m for m in moves}
+        order = (4, 3, 2, 1)  # Q R B N, as hdmi.PROMO shows them
+        chosen = 0
+        self.inp.clear()
+        while True:
+            self._ui(promo=(self.pos.side, chosen))
+            ev = None
+            while not ev:
+                ev = self.inp.get(0.05)
+            pick = None
+            if ev[0] == "key":
+                k = ev[1]
+                if k in ("left", "up", "right", "down"):
+                    chosen = (chosen + (1 if k in ("right", "down") else -1)) % 4
+                elif k == "enter":
+                    pick = chosen
+                elif len(k) == 1 and k in "qrbn":
+                    pick = "qrbn".index(k)
+                elif k == "back":
+                    break
+            elif ev[0] == "click":
+                from hdmi import promo_at
+
+                pick = promo_at(ev[1], ev[2])
+            elif ev[0] == "rclick":
+                break
+            if pick is not None:
+                self._ui(promo=None)
+                return by[order[pick]]
+        self._ui(promo=None)
+        return None
 
     def _wait_board(self, want, colours):
         """Block until the board shows occupancy `want`; wrong squares glow red."""
@@ -204,7 +254,9 @@ class Game:
             if occ in cand and still >= SETTLE_S:
                 m = pick(cand[occ], touched, base)
                 if m is not None:
-                    return m
+                    # The reeds cannot tell a queen from a knight: ask on screen for a promotion.
+                    promos = sorted((x for x in cand[occ] if x & 0xFFF == m & 0xFFF), key=lambda x: -(x >> 12))
+                    return (self._promote(promos) or m) if len(promos) > 1 else m
                 # A piece is off the board and it could have captured. If nothing happens for a
                 # while, ask which piece was taken: the candidates glow orange until the player
                 # lifts and replaces the piece on the capture square.

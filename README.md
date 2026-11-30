@@ -19,9 +19,9 @@ The PYNQ-Z2 runs the bitstream (PYNQ v2.5 image); the physical board is not buil
 | RTL search (`rtl/search.sv`) | In simulation: 17 perft counts match; 9 alpha-beta runs give the same score, best move and node count as the C engine |
 | Reed scanner, LED driver, AXI wrapper | Pass their testbenches (debounce, no ghosting, WS2812B pulse widths inside the datasheet window, register access) |
 | Bitstream | With the upgraded search (TT, killers, null move, LMR): builds for xc7z020clg400-1 at 25 MHz (the search's move-generation path is about 28 ns) with the 720p HDMI output fed from its own 50 MHz clock, worst slack +1.73 ns, 45 % of LUTs, in 11 minutes. **Not yet loaded on the board.** The earlier 50 MHz bitstream (plain alpha-beta) was: 7 perft counts and 9 alpha-beta runs gave the same result as the C engine on the ARM core |
-| Game logic (`sw/pynq/game.py`), lobby (`lobby.py`) | Tested on a PC against a simulated board: 6 human-side games, move recognition, root search equals full search, levels, draw rules, 3 engine vs engine games, saved records and stats, the lobby menu keys. `lobby.py` itself has **not run on the board** |
+| Game logic (`sw/pynq/game.py`), lobby (`lobby.py`) | Tested on a PC against a simulated board: 6 human-side games, move recognition, root search equals full search, levels, draw rules, 3 engine vs engine games, saved records and stats, the lobby menu keys, scripted USB mouse / keyboard moves, menu clicks and the promotion picker. `lobby.py` and `usb_input.py` have **not run on the board** |
 | `chess_hw.py` (MMIO), `bringup.py` | `chess_hw.py` search path runs on the board. Reed and LED access and `bringup.py` are **not run** (nothing is wired to the pins yet) |
-| HDMI screen (`sw/pynq/hdmi.py`) | The earlier yellow status screen was shown correctly on a monitor (a frame took about 0.15 s to draw and 0.5 s to write). The current dark screen with player bars, move list and lobby, and the piece slides, are rendered and checked on a PC only; the slide writes into the displayed frame and is **not yet seen on the board** |
+| HDMI screen (`sw/pynq/hdmi.py`) | The earlier yellow status screen was shown correctly on a monitor (a frame took about 0.15 s to draw and 0.5 s to write). The current dark screen with player bars, move list and lobby, and the piece slides, selection marks and mouse pointer, are rendered and checked on a PC only; these write into the displayed frame and are **not yet seen on the board** |
 | HDMI output in the block design | `vivado/build.tcl`: clk_wiz (74.25 MHz pixel clock, 100 MHz for the VDMA side), AXI VDMA, video timing controller (fixed 720p), AXI4-Stream to video out with an asynchronous FIFO, Digilent rgb2dvi (`vivado/ip/digilent`, MIT), and a GPIO with the bridge's locked / underflow / overflow flags |
 | Physical board | Not built. All dimensions in the manual are assumptions |
 
@@ -50,6 +50,7 @@ sw/c/     engine.c (baseline + golden model + rules library), test.c
 sw/pynq/  engine.py (ctypes), chess_hw.py, game.py, hdmi.py, bringup.py, test_game.py,
           play_keyboard.py (a game against the PL with typed moves, for before the board is built)
           lobby.py (levels, FPGA vs FPGA, saved games and stats), pieces/ (cburnett piece images)
+          usb_input.py (USB keyboard and mouse on the PYNQ)
 vivado/   build.tcl, pynq_z2.xdc, out/ (bitstream + hwh; reports are written here by the build)
 manual/   hardware build manual (manual.pdf, LaTeX source)
 ```
@@ -98,6 +99,14 @@ Wiring that turns out mirrored is fixed with the switches at the top of
 q to go back, 1-9 to pick. Every finished game is appended to `games.jsonl` next to the bitstream;
 the lobby shows the totals, your wins / draws / losses against each level and the last games.
 
+A USB keyboard and mouse plugged into the PYNQ work as well (`usb_input.py`, read from `/dev/input`;
+the board has one USB host port, so use a hub or a wireless set with one receiver). Menus: arrows,
+Enter, Esc, or click an item, wheel, right click for back. In the screen game, click a piece and then its
+square, or move the white frame with the arrows and press Enter twice; legal squares show dots (rings on
+captures). A promotion opens a Q / R / B / N picker (click it, arrows + Enter, or the letter), also on the
+physical board, where the reeds cannot tell which piece was put down. Esc or a right click with nothing
+picked up leaves a game. The pointer speed is `SPEED` in `usb_input.py`.
+
 | Level | Depth | Time | Plays randomly among moves within | Random move |
 |---|---|---|---|---|
 | Beginner ≈400 | 1 | 0.2 s | 250 cp of the best | 15 % |
@@ -123,7 +132,8 @@ Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikim
 - **Captures: lift the captured piece first.** Reeds report only which squares are
   occupied. A piece that is merely lifted looks the same as that piece capturing
   something, so a capture is accepted only after the target square has been seen empty.
-- Promotion is always to a queen on the physical board.
+- Promotion on the physical board asks for the piece on screen when a USB keyboard or mouse is plugged
+  in, and is always a queen without one.
 - The PL search: fail-hard alpha-beta with quiescence (captures; all evasions in check),
   TT move / MVV-LVA captures / killer / quiet move order, 32K-entry TT, null move (R = 2)
   and LMR. Subtrees are 0..15 plies; the PS root adds one, and `think()` aborts the PL at
