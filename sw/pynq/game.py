@@ -294,15 +294,16 @@ class Game:
             leds = [0] * 64
             if engine.in_check(self.pos):
                 leds[king] = ORANGE
-            if ask and occ in cand:
-                for m in ask:
-                    leds[m >> 6 & 63] = ORANGE
-            elif occ | lifted == base and bin(lifted).count("1") == 1:  # one piece in the air: show where it can go
+            one_up = occ | lifted == base and bin(lifted).count("1") == 1
+            if one_up:  # one piece in the air: show where it can go
                 sq = lifted.bit_length() - 1
                 for m in legal:
                     if m & 63 == sq:
                         leds[m >> 6 & 63] = DIM_GREEN
-            elif occ != base and still >= ILLEGAL_S:  # not a legal move: blink what differs
+            if ask and occ in cand:  # the capture question goes over the green hints, which stay on the rest
+                for m in ask:
+                    leds[m >> 6 & 63] = ORANGE
+            elif not one_up and occ != base and still >= ILLEGAL_S:  # not a legal move: blink what differs
                 if warned != occ:
                     warned = occ
                     self._note("no legal move matches this board for %.1f s (blinking red)" % still)
@@ -340,12 +341,27 @@ class Game:
             self._publish(sw_nps=n / max(time.perf_counter() - t, 1e-9))
         after = engine.make(self.pos, m)
         self._note("FPGA plays %s; the board must become: %s" % (engine.uci(m), diff(after.occ(), self.pos.occ())))
-        # Wait for the human to carry out the move; anything else that differs is not red here
-        # because pieces are in the air while they do it.
-        while self._occ("fpga") != after.occ():
-            self.hw.leds(leds)
+        # Wait for the human to carry out the move. While pieces are in the air the board differs
+        # anyway, so only a board that stays still and wrong for ILLEGAL_S blinks the squares that do
+        # not match red: a piece missing or extra there, or a reed that does not see its piece.
+        last, since, warned = None, time.monotonic(), None
+        while True:
+            occ = self._occ("fpga")
+            if occ == after.occ():
+                return m
+            now = time.monotonic()
+            if occ != last:
+                last, since = occ, now
+            shown = leds
+            if now - since >= ILLEGAL_S:
+                if warned != occ:
+                    warned = occ
+                    self._note("board does not match the FPGA's move for %.1f s, wrong squares: %s (blinking red)"
+                               % (now - since, diff(occ, after.occ())))
+                if int(now * 2) & 1:
+                    shown = [RED if (occ ^ after.occ()) >> sq & 1 else c for sq, c in enumerate(leds)]
+            self.hw.leds(shown)
             self.idle()
-        return m
 
     def _over(self):
         """(result, reason) if the game has ended in self.pos, else None."""

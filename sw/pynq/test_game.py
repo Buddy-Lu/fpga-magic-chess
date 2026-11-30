@@ -153,6 +153,61 @@ assert "setup   = position" in text and "move 1: " in text and "FPGA plays " in 
 assert any(line.split()[1] == "you" and line.split()[2][0] in "+-" for line in text.splitlines()), text[:500]
 assert all(float(line.split()[0]) >= 0 for line in text.splitlines())
 print("PASS board log (%d lines)" % len(text.splitlines()))
+
+
+# 4c. Carrying out the FPGA's move: a board that stays wrong blinks the wrong squares red.
+class DeadReed(game.Game):  # the reed under the FPGA's destination square never sees the piece
+    seen = set()
+
+    def idle(self):
+        if self.state["status"] == "set up the pieces":
+            self.hw.board = self.pos.occ()
+        elif self.state["status"].startswith("move the engine"):
+            m = self.state["last"]
+            self.hw.board = engine.make(self.pos, m).occ() & ~(1 << (m >> 6 & 63))
+            self.seen.update(sq for sq, c in enumerate(self.hw.colours) if c == game.RED)
+            if len(self.seen) and time.monotonic() > self.until:
+                raise Stop
+
+
+import time
+
+game.ILLEGAL_S, buf = 0.05, io.StringIO()
+g = DeadReed(SimHW(), white=game.LEVELS[0], black=None, compare_sw=False, log=buf)
+g.until = time.monotonic() + 1.5
+try:
+    g.play()
+except Stop:
+    pass
+game.ILLEGAL_S = 3.0
+m = g.state["last"]
+assert g.seen == {m >> 6 & 63}, (g.seen, engine.uci(m))
+assert "board does not match the FPGA's move" in buf.getvalue() and "wrong squares: -" + engine._sq(m >> 6 & 63) in buf.getvalue()
+print("PASS FPGA move: a dead reed blinks red")
+
+
+# 4d. A piece held in the air long enough to raise the capture question: yellow on the captures,
+#     green still on the empty squares it can go to.
+class Held(game.Game):
+    def idle(self):
+        self.hw.board = self.pos.occ() & ~(1 << 36)  # the e5 knight is lifted and held
+        if time.monotonic() > self.until:
+            raise Stop
+
+
+game.ILLEGAL_S = 0.05
+g = Held(SimHW(), white=None, black=game.LEVELS[0], compare_sw=False)
+g.pos, g.until = engine.fen(KIWI), time.monotonic() + 0.5
+g._publish(status="your move")
+try:
+    g._human_move()
+except Stop:
+    pass
+game.ILLEGAL_S = 3.0
+col = {engine._sq(sq): c for sq, c in enumerate(g.hw.colours) if c}
+assert {s for s, c in col.items() if c == game.ORANGE} == {"d7", "f7", "g6"}, col  # captures
+assert {s for s, c in col.items() if c == game.DIM_GREEN} == {"c4", "d3", "g4", "c6"}, col  # empty squares
+print("PASS held piece: green hints stay under the capture question")
 if show:
     assert len(frames) > 100 and (frames[0] != frames[-1]).any()
     for s, want in ((0, "+0.00"), (-35, "-0.35"), (29999, "+M1"), (29997, "+M2"), (-29998, "-M1")):
@@ -344,6 +399,31 @@ got = [u.get() for _ in range(9)]
 assert got == [("click", 0, 405), ("release", 0, 405), ("rclick", 0, 405), ("key", "up"), ("key", "up"), ("key", "n"), ("key", "back"),
                ("wheel", -1), None], got
 assert usb_input.EVENT.size in (16, 24)
+# The PYNQ's /proc/bus/input/devices for a Logitech G502: the mouse has only an event handler.
+PROC = """I: Bus=0003 Vendor=046d Product=c08b Version=0111
+N: Name="Logitech G502 HERO Gaming Mouse"
+H: Handlers=event0
+B: EV=17
+B: REL=143
+
+I: Bus=0003 Vendor=046d Product=c08b Version=0111
+N: Name="Logitech G502 HERO Gaming Mouse Keyboard"
+H: Handlers=kbd event1
+B: EV=120013
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="some sensor"
+H: Handlers=event4
+B: EV=9
+"""
+import builtins
+
+_open = builtins.open
+builtins.open = lambda p, *a, **k: io.StringIO(PROC) if p == "/proc/bus/input/devices" else _open(p, *a, **k)
+try:
+    assert usb_input.devices() == ["/dev/input/event0", "/dev/input/event1"], usb_input.devices()
+finally:
+    builtins.open = _open
 print("PASS usb events")
 
 

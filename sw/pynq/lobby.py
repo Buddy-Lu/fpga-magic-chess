@@ -176,7 +176,9 @@ def main():
         records = load(path)
         view = dict(stats=stats(records), recent=records[::-1][:12])
         i = menu(out.lobby, view, ["Lobby"], MENU, inp=inp)
-        if i is None or MENU[i] == "Quit":
+        if i is None:  # back on the top menu stays here; only Quit leaves
+            continue
+        if MENU[i] == "Quit":
             return
         if MENU[i] == "History & stats":
             rows = ["%s  %s vs %s  %s  %s" % (r["date"][5:], r["white"], r["black"], r["result"], r["reason"])

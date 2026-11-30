@@ -32,18 +32,18 @@ for _row, _code in (("1234567890", 2), ("qwertyuiop", 16), ("asdfghjkl", 30), ("
 
 
 def devices():
-    """/dev/input/eventN of every keyboard and mouse, from /proc/bus/input/devices."""
+    """/dev/input/eventN of every keyboard (kbd handler) and mouse (reports relative motion: a REL
+    line; the PYNQ kernel has no mousedev, so mice have no mouseN handler), from /proc/bus/input/devices."""
     try:
         with open("/proc/bus/input/devices") as f:
             text = f.read()
     except OSError:
         return []
     out = []
-    for line in text.splitlines():
-        if line.startswith("H: Handlers="):
-            h = line.split("=", 1)[1].split()
-            if "kbd" in h or any(x.startswith("mouse") for x in h):
-                out += ["/dev/input/" + x for x in h if x.startswith("event")]
+    for block in text.split("\n\n"):
+        h = next((l.split("=", 1)[1].split() for l in block.splitlines() if l.startswith("H: Handlers=")), [])
+        if "kbd" in h or "\nB: REL=" in "\n" + block:
+            out += ["/dev/input/" + x for x in h if x.startswith("event")]
     return out
 
 
