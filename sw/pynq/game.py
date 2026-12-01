@@ -155,12 +155,13 @@ def pick(moves, touched, base):
 
 
 class Game:
-    """white / black: None for a human, else one of LEVELS. Without either, the old interface:
-    a human (white if human_white) against the full engine limited by max_depth and budget_s."""
+    """white / black: None for a human, else one of LEVELS. two_players: both sides are people on the
+    board (white and black stay None). Without any of these, the old interface: a human (white if
+    human_white) against the full engine limited by max_depth and budget_s."""
 
     def __init__(self, hw, human_white=True, max_depth=16, budget_s=5.0, show=None, compare_sw=True,
-                 white=None, black=None, rng=None, inp=None, log=None):
-        if white is None and black is None:
+                 white=None, black=None, rng=None, inp=None, log=None, two_players=False):
+        if white is None and black is None and not two_players:
             full = dict(name="FPGA", elo=0, depth=max_depth, budget_s=budget_s, noise=0, blunder=0.0)
             white, black = (None, full) if human_white else (full, None)
         self.hw, self.players = hw, (white, black)
@@ -181,7 +182,8 @@ class Game:
         self.state = dict(pos=self.pos, last=0, score=0, depth=0, nodes=0, hw_nps=0, sw_nps=0, status="setup",
                           moves=self.moves, labels=self.labels, badge=None,
                           flip=black is None and white is not None, check=False,
-                          players=(label(white), label(black)), humans=(white is None, black is None))
+                          players=("White", "Black") if two_players else (label(white), label(black)),
+                          humans=(white is None, black is None))
         self._shown = 0.0
 
     def idle(self):
@@ -294,15 +296,16 @@ class Game:
             leds = [0] * 64
             if engine.in_check(self.pos):
                 leds[king] = ORANGE
-            if ask and occ in cand:
-                for m in ask:
-                    leds[m >> 6 & 63] = ORANGE
-            elif occ | lifted == base and bin(lifted).count("1") == 1:  # one piece in the air: show where it can go
+            one_up = occ | lifted == base and bin(lifted).count("1") == 1
+            if one_up:  # one piece in the air: show where it can go
                 sq = lifted.bit_length() - 1
                 for m in legal:
                     if m & 63 == sq:
                         leds[m >> 6 & 63] = DIM_GREEN
-            elif occ != base and still >= ILLEGAL_S:  # not a legal move: blink what differs
+            if ask and occ in cand:  # the capture question goes over the green hints, which stay on the rest
+                for m in ask:
+                    leds[m >> 6 & 63] = ORANGE
+            elif not one_up and occ != base and still >= ILLEGAL_S:  # not a legal move: blink what differs
                 if warned != occ:
                     warned = occ
                     self._note("no legal move matches this board for %.1f s (blinking red)" % still)
@@ -340,12 +343,27 @@ class Game:
             self._publish(sw_nps=n / max(time.perf_counter() - t, 1e-9))
         after = engine.make(self.pos, m)
         self._note("FPGA plays %s; the board must become: %s" % (engine.uci(m), diff(after.occ(), self.pos.occ())))
-        # Wait for the human to carry out the move; anything else that differs is not red here
-        # because pieces are in the air while they do it.
-        while self._occ("fpga") != after.occ():
-            self.hw.leds(leds)
+        # Wait for the human to carry out the move. While pieces are in the air the board differs
+        # anyway, so only a board that stays still and wrong for ILLEGAL_S blinks the squares that do
+        # not match red: a piece missing or extra there, or a reed that does not see its piece.
+        last, since, warned = None, time.monotonic(), None
+        while True:
+            occ = self._occ("fpga")
+            if occ == after.occ():
+                return m
+            now = time.monotonic()
+            if occ != last:
+                last, since = occ, now
+            shown = leds
+            if now - since >= ILLEGAL_S:
+                if warned != occ:
+                    warned = occ
+                    self._note("board does not match the FPGA's move for %.1f s, wrong squares: %s (blinking red)"
+                               % (now - since, diff(occ, after.occ())))
+                if int(now * 2) & 1:
+                    shown = [RED if (occ ^ after.occ()) >> sq & 1 else c for sq, c in enumerate(leds)]
+            self.hw.leds(shown)
             self.idle()
-        return m
 
     def _over(self):
         """(result, reason) if the game has ended in self.pos, else None."""
@@ -451,8 +469,9 @@ class Game:
             self._show_fx(show, self.state, [], effects.led_frames(leds, seed=len(self.uci)))
             self.hw.leds([ORANGE if engine.in_check(self.pos) else BLUE] * 64)
             self.record = dict(
-                date=time.strftime("%Y-%m-%d %H:%M"), mode="AI vs AI" if w and b else "vs FPGA",
-                white=label(w), black=label(b), result=result, reason=reason, moves=self.uci, labels=self.labels,
+                date=time.strftime("%Y-%m-%d %H:%M"),
+                mode="AI vs AI" if w and b else "two players" if not (w or b) else "vs FPGA",
+                white=self.state["players"][0], black=self.state["players"][1], result=result, reason=reason, moves=self.uci, labels=self.labels,
                 plies=len(self.uci),
                 seconds=round(time.monotonic() - t0, 1), depth_max=self.max_depth_seen,
                 hw_nps_avg=round(sum(self.nps) / len(self.nps)) if self.nps else 0, hw_nps_max=round(max(self.nps, default=0)))

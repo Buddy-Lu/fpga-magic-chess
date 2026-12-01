@@ -34,6 +34,16 @@ def led_index(sq):
     return r * 8 + f
 
 
+def cap(c):
+    """0xRRGGBB dimmed so no channel exceeds LED_MAX, all three by the same factor so the hue stays
+    (clipping each channel turned orange 0xFF6000 into yellow 0x404000)."""
+    r, g, b = c >> 16 & 0xFF, c >> 8 & 0xFF, c & 0xFF
+    top = max(r, g, b)
+    if top > LED_MAX:
+        r, g, b = (v * LED_MAX // top for v in (r, g, b))
+    return r << 16 | g << 8 | b
+
+
 def reed_to_squares(raw):
     """Raw scanner bitmap (bit = row*8 + col) -> occupancy bitboard by square."""
     if not (REED_FLIP_ROWS or REED_FLIP_COLS):
@@ -132,8 +142,7 @@ class ChessHW:
     def leds(self, colours):
         """colours: 64 values 0xRRGGBB indexed by square."""
         for sq, c in enumerate(colours):
-            r, g, b = (min(c >> s & 0xFF, LED_MAX) for s in (16, 8, 0))
-            self.mmio.write(LED + 4 * led_index(sq), r << 16 | g << 8 | b)
+            self.mmio.write(LED + 4 * led_index(sq), cap(c))
 
 
 class SimHW:
