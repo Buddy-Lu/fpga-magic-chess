@@ -64,6 +64,12 @@ print("PASS move detection")
 # 3. LED mapping: serpentine strip covers every index once.
 assert sorted(led_index(s) for s in range(64)) == list(range(64))
 assert led_index(0) == 0 and led_index(8) == 15 and led_index(15) == 8
+import chess_hw
+
+assert chess_hw.LED_MAX == 64
+assert chess_hw.cap(0xFF6000) == 0x401800 and chess_hw.cap(0xFF0000) == 0x400000  # orange stays orange
+assert chess_hw.cap(0x003000) == 0x003000 and chess_hw.cap(0) == 0                # dim colours unchanged
+assert chess_hw.cap(0xFFFFFF) == 0x404040
 print("PASS led mapping")
 
 # 3b. Move notation for the screen.
@@ -208,6 +214,49 @@ col = {engine._sq(sq): c for sq, c in enumerate(g.hw.colours) if c}
 assert {s for s, c in col.items() if c == game.ORANGE} == {"d7", "f7", "g6"}, col  # captures
 assert {s for s, c in col.items() if c == game.DIM_GREEN} == {"c4", "d3", "g4", "c6"}, col  # empty squares
 print("PASS held piece: green hints stay under the capture question")
+
+
+# 4e. Two players on the board: both sides are moved by hand, every move is labelled, a mate ends it.
+class TwoHands(game.Game):
+    script, todo = "f2f3 e7e5 g2g4 d8h4".split(), None
+
+    def idle(self):
+        st = self.state["status"]
+        if st == "set up the pieces":
+            self.hw.board = self.pos.occ()
+        elif st == "your move":
+            if self.todo is None or self.todo[0] is not self.pos:  # lift the mover, then put it down
+                m = next(x for x in engine.legal_moves(self.pos) if engine.uci(x) == self.script[len(self.uci)])
+                self.todo = (self.pos, m)
+                self.hw.board = self.pos.occ() & ~(1 << (m & 63))
+            else:
+                self.hw.board = engine.make(self.pos, self.todo[1]).occ()
+
+
+class FxScreen:  # records the effects asked for
+    def __init__(self):
+        self.fx = []
+
+    def __call__(self, state):
+        pass
+
+    def effect(self, name, state, tick=lambda: None, squares=()):
+        self.fx.append(name)
+
+
+screen2 = FxScreen()
+g = TwoHands(SimHW(), two_players=True, show=screen2, compare_sw=False)
+assert g.state["humans"] == (True, True) and g.state["players"] == ("White", "Black") and not g.state["flip"]
+assert g.play() == "0-1" and g.uci == g.script and len(g.labels) == 4 and g.record["mode"] == "two players"
+assert (g.record["white"], g.record["black"], g.record["reason"]) == ("White", "Black", "checkmate")
+assert screen2.fx[-1] == "confetti"  # someone at the board won
+import lobby
+
+assert lobby.stats([g.record])["vs"] == {} and "Two players" in lobby.MENU
+if show:
+    f = hdmi.draw(dict(g.state))
+    assert f.shape == (hdmi.H, hdmi.W, 3)
+print("PASS two players on the board (fool's mate)")
 if show:
     assert len(frames) > 100 and (frames[0] != frames[-1]).any()
     for s, want in ((0, "+0.00"), (-35, "-0.35"), (29999, "+M1"), (29997, "+M2"), (-29998, "-M1")):

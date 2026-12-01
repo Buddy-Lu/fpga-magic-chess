@@ -19,7 +19,7 @@ from chess_hw import ABORT, CTRL
 from game import LEVELS, Game, label
 from play_keyboard import Keyboard, NoBoard, say
 
-MENU = ["Play on board", "Play vs FPGA", "AI vs AI", "History & stats", "Quit"]
+MENU = ["Play on board", "Two players", "Play vs FPGA", "AI vs AI", "History & stats", "Quit"]
 ALIAS = {"w": "up", "k": "up", "s": "down", "j": "down", "q": "back"}
 
 
@@ -207,6 +207,12 @@ def main():
                 "white" if you_white else "black", label(LEVELS[lv]),
                 "Set up the pieces on the board; Ctrl-C or Esc stops the game." if board
                 else "Type moves like e2e4 or use the mouse, or resign."))
+        elif MENU[i] == "Two players":  # two people on the physical board; the FPGA only judges the moves
+            hw.live = True
+            g = Game(hw, two_players=True, show=out, inp=inp,
+                     log=open(os.path.join(os.path.dirname(path), "board.log"), "a"))
+            g.log.write("\n=== %s  two players\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+            say("Two players on the board. Set up the pieces; Ctrl-C or Esc stops the game.")
         else:
             w = menu(out.lobby, view, ["Lobby", "AI vs AI", "White"], level_items(), 2, inp=inp)
             if w is None:

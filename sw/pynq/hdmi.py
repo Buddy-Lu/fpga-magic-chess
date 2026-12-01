@@ -184,7 +184,7 @@ def _end_card(img, d, state):
         sub, colour = ("by " + reason if title == "Draw" else "Draw"), DIM
     else:
         side, humans = (0 if result == "1-0" else 1), state.get("humans", (False, False))
-        if not any(humans):
+        if not any(humans) or all(humans):  # AI vs AI, or two players on the board
             sub, colour = ("White", "Black")[side] + " wins", ACCENT
         else:
             sub, colour = ("You win!", ACCENT) if humans[side] else ("FPGA wins", PINK)
@@ -235,7 +235,7 @@ def _player_bar(img, d, y, colour, state):
     name = names[colour]
     _round(d, X0, y + 2, X0 + 36, y + 38, (220, 220, 220) if colour == 0 else (70, 68, 65), 4)
     _paste(img, colour * 6 + 5, (X0 + 3, y + 5), 30)
-    title = "You" if human else "FPGA"
+    title = ("White", "Black")[colour] if all(state.get("humans", ())) else "You" if human else "FPGA"
     level = "" if human else name if name not in ("FPGA",) else ""
     _text(d, (X0 + 46, y + 4), title, _font(17), TEXT)
     if level:

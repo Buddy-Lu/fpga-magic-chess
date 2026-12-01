@@ -155,12 +155,13 @@ def pick(moves, touched, base):
 
 
 class Game:
-    """white / black: None for a human, else one of LEVELS. Without either, the old interface:
-    a human (white if human_white) against the full engine limited by max_depth and budget_s."""
+    """white / black: None for a human, else one of LEVELS. two_players: both sides are people on the
+    board (white and black stay None). Without any of these, the old interface: a human (white if
+    human_white) against the full engine limited by max_depth and budget_s."""
 
     def __init__(self, hw, human_white=True, max_depth=16, budget_s=5.0, show=None, compare_sw=True,
-                 white=None, black=None, rng=None, inp=None, log=None):
-        if white is None and black is None:
+                 white=None, black=None, rng=None, inp=None, log=None, two_players=False):
+        if white is None and black is None and not two_players:
             full = dict(name="FPGA", elo=0, depth=max_depth, budget_s=budget_s, noise=0, blunder=0.0)
             white, black = (None, full) if human_white else (full, None)
         self.hw, self.players = hw, (white, black)
@@ -181,7 +182,8 @@ class Game:
         self.state = dict(pos=self.pos, last=0, score=0, depth=0, nodes=0, hw_nps=0, sw_nps=0, status="setup",
                           moves=self.moves, labels=self.labels, badge=None,
                           flip=black is None and white is not None, check=False,
-                          players=(label(white), label(black)), humans=(white is None, black is None))
+                          players=("White", "Black") if two_players else (label(white), label(black)),
+                          humans=(white is None, black is None))
         self._shown = 0.0
 
     def idle(self):
@@ -467,8 +469,9 @@ class Game:
             self._show_fx(show, self.state, [], effects.led_frames(leds, seed=len(self.uci)))
             self.hw.leds([ORANGE if engine.in_check(self.pos) else BLUE] * 64)
             self.record = dict(
-                date=time.strftime("%Y-%m-%d %H:%M"), mode="AI vs AI" if w and b else "vs FPGA",
-                white=label(w), black=label(b), result=result, reason=reason, moves=self.uci, labels=self.labels,
+                date=time.strftime("%Y-%m-%d %H:%M"),
+                mode="AI vs AI" if w and b else "two players" if not (w or b) else "vs FPGA",
+                white=self.state["players"][0], black=self.state["players"][1], result=result, reason=reason, moves=self.uci, labels=self.labels,
                 plies=len(self.uci),
                 seconds=round(time.monotonic() - t0, 1), depth_max=self.max_depth_seen,
                 hw_nps_avg=round(sum(self.nps) / len(self.nps)) if self.nps else 0, hw_nps_max=round(max(self.nps, default=0)))
