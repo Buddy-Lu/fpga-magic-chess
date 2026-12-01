@@ -163,6 +163,14 @@ Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikim
 - **Captures: lift the captured piece first.** Reeds report only which squares are
   occupied. A piece that is merely lifted looks the same as that piece capturing
   something, so a capture is accepted only after the target square has been seen empty.
+- **LEDs during your move.** One piece lifted: its legal squares in dim green. A move half carried
+  out (both pieces of a capture in the air, the king castled before the rook, an en passant pawn moved
+  before the taken pawn is lifted) shows the rest of the move at once in the colours of the FPGA's
+  moves: blue = lift a piece here, green = put a piece here. Putting every piece back is no move and
+  the LEDs go dark. Only a board that no legal move can come from blinks red, after 3 s still.
+  `board.log` notes each guided state (`half done: e1g1, to do -h1 +f1`).
+- **Castle king first.** A rook moved first is a legal rook move on its own and is taken as one
+  (the same rule as over the board: touching the rook first means a rook move).
 - Promotion on the physical board asks for the piece on screen when a USB keyboard or mouse is plugged
   in, and is always a queen without one.
 - The PL search: fail-hard alpha-beta with quiescence (captures; all evasions in check),

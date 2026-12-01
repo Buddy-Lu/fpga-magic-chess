@@ -230,6 +230,91 @@ assert {s for s, c in col.items() if c == game.DIM_GREEN} == {"c4", "d3", "g4", 
 print("PASS held piece: green hints stay under the capture question")
 
 
+# 4d2. A move half carried out: the rest of it in the FPGA's colours (blue = lift here, green = put
+#      a piece here), at once and never red. Only a board that no legal move can come from blinks red.
+class Frozen(game.Game):  # the board stays as given; every colour each square shows is collected
+    def idle(self):
+        self.hw.board = self.fixed
+        for sq, c in enumerate(self.hw.colours):
+            if c:
+                self.seen.setdefault(engine._sq(sq), set()).add(c)
+        if time.monotonic() > self.until:
+            raise Stop
+
+
+def half_move(f, lift, put=(), secs=0.4):
+    p = engine.fen(f)
+    occ = p.occ()
+    for s in lift:
+        occ &= ~(1 << game_sq(s))
+    for s in put:
+        occ |= 1 << game_sq(s)
+    g = Frozen(SimHW(), white=None, black=None, two_players=True, compare_sw=False)
+    g.pos, g.fixed, g.seen, g.until = p, occ, {}, time.monotonic() + secs
+    g._publish(status="your move")
+    try:
+        g._human_move()
+    except Stop:
+        pass
+    return g.seen
+
+
+def game_sq(s):
+    return "abcdefgh".index(s[0]) + 8 * (int(s[1]) - 1)
+
+
+game.ILLEGAL_S = 0.05
+B, G = game.BLUE, game.GREEN
+# Capture with both pieces in the air (Ne5xf7: the f7 pawn and the e5 knight are lifted): put it on f7.
+assert half_move(KIWI, ["e5", "f7"]) == {"f7": {G}}, half_move(KIWI, ["e5", "f7"])
+# Castling, king first: then the rook, h1 -> f1 (a1 -> d1 on the queen side).
+assert half_move(KIWI, ["e1"], ["g1"]) == {"h1": {B}, "f1": {G}}, half_move(KIWI, ["e1"], ["g1"])
+assert half_move(KIWI, ["e1"], ["c1"]) == {"a1": {B}, "d1": {G}}, half_move(KIWI, ["e1"], ["c1"])
+# En passant, pawn first: then take the d5 pawn off.
+EP = "4k3/8/8/3pP3/8/8/8/4K3 w - d6"
+assert half_move(EP, ["e5"], ["d6"]) == {"d5": {B}}, half_move(EP, ["e5"], ["d6"])
+# Two pieces that no legal move lifts together (a2 and a8): red, as before (red is on every other
+# half second, so watch for more than one second).
+assert {s for s, cs in half_move(KIWI, ["a2", "a8"], secs=1.2).items() if game.RED in cs} == {"a2", "a8"}
+game.ILLEGAL_S = 3.0
+
+
+class Steps(game.Game):  # the board goes through (occupancy, seconds) steps; colours of the last step
+    def idle(self):
+        now = time.monotonic()
+        if now >= self.t_end:
+            if not self.steps:
+                raise Stop
+            self.fixed, secs = self.steps.pop(0)
+            self.t_start, self.t_end, self.seen = now, now + secs, set()
+        self.hw.board = self.fixed
+        if now - self.t_start > 0.1:  # the LEDs of the step before are still on in its first loop
+            self.seen |= {engine._sq(sq) for sq, c in enumerate(self.hw.colours) if c}
+
+
+def put_back(f, lift, put):  # half a move, held 0.5 s, then every piece back where it was
+    p = engine.fen(f)
+    occ = p.occ()
+    for s in lift:
+        occ &= ~(1 << game_sq(s))
+    for s in put:
+        occ |= 1 << game_sq(s)
+    g = Steps(SimHW(), white=None, black=None, two_players=True, compare_sw=False)
+    g.pos, g.steps, g.t_end = p, [(occ, 0.5), (p.occ(), 0.6)], 0
+    g.hw.board = p.occ()
+    g._publish(status="your move")
+    try:
+        return g._human_move(), g.seen
+    except Stop:
+        return None, g.seen
+
+
+# Putting the pieces back is no move, and the LEDs go dark again.
+assert put_back(KIWI, ["e5", "f7"], []) == (None, set())
+assert put_back(KIWI, ["e1"], ["g1"]) == (None, set())
+print("PASS half-carried-out moves: blue / green, no red")
+
+
 # 4e. Two players on the board: both sides are moved by hand, every move is labelled, a mate ends it.
 class TwoHands(game.Game):
     script, todo = "f2f3 e7e5 g2g4 d8h4".split(), None

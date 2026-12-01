@@ -294,8 +294,12 @@ class Game:
     def _human_move(self):
         cand, base = candidates(self.pos), self.pos.occ()
         legal = engine.legal_moves(self.pos)
+        # Every square a move changes or passes through: from, to (also for a capture, whose victim
+        # is lifted first), the rook of a castling move, the pawn taken en passant.
+        final = {m: engine.make(self.pos, m).occ() for m in legal}
+        span = {m: base ^ final[m] | 1 << (m & 63) | 1 << (m >> 6 & 63) for m in legal}
         king = (self.pos.bb[self.pos.side * 6 + 5]).bit_length() - 1
-        last, since, touched, ask, warned = None, time.monotonic(), 0, [], None
+        last, since, touched, ask, warned, guided = None, time.monotonic(), 0, [], None, None
         while True:
             occ = self._occ("you")
             now = time.monotonic()
@@ -326,9 +330,26 @@ class Game:
                 for m in legal:
                     if m & 63 == sq:
                         leds[m >> 6 & 63] = DIM_GREEN
+            # A move half carried out (both pieces of a capture in the air, the king castled before
+            # the rook, an en passant pawn moved before the taken one is lifted): show the rest of it
+            # at once in the colours of the FPGA's moves, blue = lift a piece here, green = put one here.
+            # A board that is already a whole legal move is left to the code above.
+            rest = []
+            if not one_up and occ != base and occ not in cand:
+                rest = [m for m in legal if not (occ ^ base) & ~span[m]]
             if ask and occ in cand:  # the capture question goes over the green hints, which stay on the rest
                 for m in ask:
                     leds[m >> 6 & 63] = ORANGE
+            elif rest:
+                for m in rest:
+                    todo = (occ ^ final[m]) & span[m]
+                    for sq in range(64):
+                        if todo >> sq & 1:
+                            leds[sq] = GREEN if final[m] >> sq & 1 else BLUE
+                if guided != occ:
+                    guided = occ
+                    self._note("half done: %s, to do %s" % (" ".join(engine.uci(m) for m in rest),
+                                                            diff(final[rest[0]], occ)))
             elif not one_up and occ != base and still >= ILLEGAL_S:  # not a legal move: blink what differs
                 if warned != occ:
                     warned = occ
