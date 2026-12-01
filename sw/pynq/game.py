@@ -82,18 +82,32 @@ def root_search(hw, pos, depth, moves, deadline=None, exact=False):
     Returns (score, best, nodes, pl_seconds, {move: score}), or None if the deadline aborted it.
     With the TT, null move and LMR off this gives the same score as engine.search(pos, depth).
     exact: search every move with the full window, so every score is a value and not just a bound.
+
+    Without exact, every move after the first is searched with a zero window around alpha (PVS):
+    it only has to show that it is no better. Only a move that is better gets a second, full search.
+    A move that is no better scores alpha, as it did with the open window before.
     """
     alpha, best, nodes, secs, scores = -INF, 0, 0, 0.0, {}
-    for m in moves:
-        child = engine.make(pos, m)
-        nodes += 1
-        beta = INF if exact else _shift(-alpha, -1)
-        r = hw.search(child, depth - 1, -INF, beta, deadline=deadline)  # depth 0 = quiescence
-        if r["aborted"]:
-            return None
-        s = -_shift(r["score"], 1)
+
+    def child_search(child, lo, hi):
+        nonlocal nodes, secs
+        r = hw.search(child, depth - 1, lo, hi, deadline=deadline)  # depth 0 = quiescence
         nodes += r["nodes"]
         secs += r["seconds"]
+        return None if r["aborted"] else -_shift(r["score"], 1)
+
+    for i, m in enumerate(moves):
+        child = engine.make(pos, m)
+        nodes += 1
+        if exact:
+            s = child_search(child, -INF, INF)
+        else:
+            beta = _shift(-alpha, -1)
+            s = child_search(child, beta - 1, beta) if i else None
+            if i == 0 or (s is not None and s > alpha):  # first move, or it beat the zero window
+                s = child_search(child, -INF, beta)
+        if s is None:
+            return None
         scores[m] = s
         if s > alpha:
             alpha, best = s, m

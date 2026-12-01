@@ -11,24 +11,31 @@ subtree instead of once per position.
 
 ## Status
 
-The PYNQ-Z2 runs the bitstream (PYNQ v2.5 image); the physical board is not built yet.
+The PYNQ-Z2 runs the 25 MHz bitstream with the upgraded search (PYNQ v2.5 image), and games have been
+played on the physical board.
 
 | Part | State |
 |---|---|
 | C engine (`sw/c`) | 22 perft counts match the published values (start position to depth 5, Kiwipete to depth 4, three more positions) |
 | RTL search (`rtl/search.sv`) | In simulation: 17 perft counts match; 9 alpha-beta runs give the same score, best move and node count as the C engine |
 | Reed scanner, LED driver, AXI wrapper | Pass their testbenches (debounce, no ghosting, WS2812B pulse widths inside the datasheet window, register access) |
-| Bitstream | With the upgraded search (TT, killers, null move, LMR): builds for xc7z020clg400-1 at 25 MHz (the search's move-generation path is about 28 ns) with the 720p HDMI output fed from its own 50 MHz clock, worst slack +1.73 ns, 45 % of LUTs, in 11 minutes. **Not yet loaded on the board.** The earlier 50 MHz bitstream (plain alpha-beta) was: 7 perft counts and 9 alpha-beta runs gave the same result as the C engine on the ARM core |
-| Game logic (`sw/pynq/game.py`), lobby (`lobby.py`) | Tested on a PC against a simulated board: 6 human-side games, move recognition, root search equals full search, levels, draw rules, 3 engine vs engine games, saved records and stats, the lobby menu keys, scripted USB mouse / keyboard moves, menu clicks and the promotion picker. `lobby.py` and `usb_input.py` have **not run on the board** |
-| `chess_hw.py` (MMIO), `bringup.py` | `chess_hw.py` search path runs on the board. Reed and LED access and `bringup.py` are **not run** (nothing is wired to the pins yet) |
+| Bitstream | With the upgraded search (TT, killers, null move, LMR): builds for xc7z020clg400-1 at 25 MHz (the search's move-generation path is about 28 ns) with the 720p HDMI output fed from its own 50 MHz clock, worst slack +1.73 ns, 45 % of LUTs, in 11 minutes. On the board (`board_check.py`, 2026-12-01): 22 perft counts match the published values (five positions, up to 4,865,609 leaves), and 30 alpha-beta runs (five positions, depth 1 to 6, TT cleared before each) give the same score, best move and node count as the C engine on the ARM core with every feature on |
+| Game logic (`sw/pynq/game.py`), lobby (`lobby.py`) | Tested on a PC against a simulated board: 6 human-side games, move recognition, root search equals full search, levels, draw rules, 3 engine vs engine games, saved records and stats, the lobby menu keys, scripted USB mouse / keyboard moves, menu clicks and the promotion picker. On the board: 7 games from the lobby (against the FPGA on the physical board, FPGA vs FPGA, two players), recorded in `games.jsonl` and `board.log` |
+| `chess_hw.py` (MMIO), `bringup.py` | The search path and the reed reads are used in the board games above |
 | HDMI screen (`sw/pynq/hdmi.py`) | The earlier yellow status screen was shown correctly on a monitor (a frame took about 0.15 s to draw and 0.5 s to write). The current dark screen with player bars, move list and lobby, and the piece slides, selection marks and mouse pointer, are rendered and checked on a PC only; these write into the displayed frame and are **not yet seen on the board** |
 | HDMI output in the block design | `vivado/build.tcl`: clk_wiz (74.25 MHz pixel clock, 100 MHz for the VDMA side), AXI VDMA, video timing controller (fixed 720p), AXI4-Stream to video out with an asynchronous FIFO, Digilent rgb2dvi (`vivado/ip/digilent`, MIT), and a GPIO with the bridge's locked / underflow / overflow flags |
-| Physical board | Not built. All dimensions in the manual are assumptions |
+| Physical board | Built; games have been played on it (see above) |
 
-Speed: in simulation perft takes 3 clocks per leaf and alpha-beta about 5.7 clocks per node.
-Measured on the board at 50 MHz (depth 1 to 5, start position and Kiwipete): the PL searches 8.4 to 9.3 M nodes/s,
-the same C engine on the ARM core 0.13 to 0.35 M nodes/s. The PL figure counts search clocks only, not the register
-writes that load a position.
+Speed, measured on the board at 25 MHz with every search feature on: the PL searches about 2.3 M nodes/s
+(about 11 clocks per node), the same C engine on the ARM core about 0.07 M nodes/s. These figures count search
+clocks only. Each `hw.search()` call also costs about 1.3 ms in Python (the register writes that load a position
+and the polling), which is more than the search itself at shallow depths.
+The earlier 50 MHz bitstream with plain alpha-beta searched 8.4 to 9.3 M nodes/s (about 5.7 clocks per node).
+
+The PS root searches the first move with the full window and every other move with a zero window (PVS),
+re-searching only a move that beats it. On the board (`bench_pvs.py`, five positions, TT cleared per run) this
+makes iterative deepening to depth 8 1.36 times as fast in total (up to 1.77 times in one position), and within
+3 s or 5 s it finishes one or two plies deeper in 8 of 10 cases, never fewer. Depths 1 to 5 take the same time.
 
 ## Layout
 
@@ -51,6 +58,8 @@ sw/pynq/  engine.py (ctypes), chess_hw.py, game.py, hdmi.py, bringup.py, test_ga
           play_keyboard.py (a game against the PL with typed moves, for before the board is built)
           lobby.py (levels, FPGA vs FPGA, saved games and stats), pieces/ (cburnett piece images)
           usb_input.py (USB keyboard and mouse on the PYNQ), effects.py (move labels, LED shows)
+          board_check.py (on the board: PL perft and alpha-beta against the C engine),
+          bench_pvs.py (on the board: root search with and without PVS)
 vivado/   build.tcl, pynq_z2.xdc, out/ (bitstream + hwh; reports are written here by the build)
 manual/   hardware build manual (manual.pdf, LaTeX source)
 ```
@@ -151,8 +160,8 @@ Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikim
   in, and is always a queen without one.
 - The PL search: fail-hard alpha-beta with quiescence (captures; all evasions in check),
   TT move / MVV-LVA captures / killer / quiet move order, 32K-entry TT, null move (R = 2)
-  and LMR. Subtrees are 0..15 plies; the PS root adds one, and `think()` aborts the PL at
-  the time budget. There is no repetition detection inside the search.
+  and LMR. Subtrees are 0..15 plies; the PS root adds one (PVS, see Speed above), and `think()`
+  aborts the PL at the time budget. There is no repetition detection inside the search.
 - The TT keeps its contents between moves; `Game.play()` clears it at the start (CTRL bit 3).
 - A game ends by checkmate, stalemate, resignation, threefold repetition (Zobrist hash, en passant square
   included), the 50-move rule, bare kings or one minor piece, or 400 plies.
