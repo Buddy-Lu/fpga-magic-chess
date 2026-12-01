@@ -163,6 +163,8 @@ Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikim
 - **Captures: lift the captured piece first.** Reeds report only which squares are
   occupied. A piece that is merely lifted looks the same as that piece capturing
   something, so a capture is accepted only after the target square has been seen empty.
+  Putting every piece back where it was starts the turn over: a piece of the other side that was
+  lifted and put back before (or a reed that misread) does not count as seen empty any more.
 - **LEDs during your move.** One piece lifted: its legal squares in dim green. A move half carried
   out (both pieces of a capture in the air, the king castled before the rook, an en passant pawn moved
   before the taken pawn is lifted) shows the rest of the move at once in the colours of the FPGA's

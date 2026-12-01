@@ -312,6 +312,38 @@ def put_back(f, lift, put):  # half a move, held 0.5 s, then every piece back wh
 # Putting the pieces back is no move, and the LEDs go dark again.
 assert put_back(KIWI, ["e5", "f7"], []) == (None, set())
 assert put_back(KIWI, ["e1"], ["g1"]) == (None, set())
+
+
+def played(f, steps):  # steps: (lifted squares, squares put down, seconds); the move taken, or None
+    p = engine.fen(f)
+    seq = []
+    for lift, put, secs in steps:
+        occ = p.occ()
+        for s in lift:
+            occ &= ~(1 << game_sq(s))
+        for s in put:
+            occ |= 1 << game_sq(s)
+        seq.append((occ, secs))
+    g = Steps(SimHW(), white=None, black=None, two_players=True, compare_sw=False)
+    g.pos, g.steps, g.t_end = p, seq, 0
+    g.hw.board = p.occ()
+    g._publish(status="your move")
+    try:
+        return engine.uci(g._human_move())
+    except Stop:
+        return None
+
+
+# Once every piece is back where it was, the turn starts over: the f7 pawn seen empty before does not
+# make a merely lifted e5 knight a capture on f7 (taken back, a touched pawn, a reed that misread).
+HOLD = ([], [], 0.3), (["e5"], [], 0.8)  # back on the start position, then only the knight in the air
+assert played(KIWI, [(["e5", "f7"], [], 0.4), *HOLD]) is None
+assert played(KIWI, [(["f7"], [], 0.4), *HOLD]) is None
+assert played(KIWI, [(["f7"], [], 0.03), *HOLD]) is None
+# Still a capture: the pawn lifted and put back while the knight is in the air (as the capture question
+# asks), and the plain way, pawn off first and the knight put on f7.
+assert played(KIWI, [(["e5"], [], 0.2), (["e5", "f7"], [], 0.2), (["e5"], [], 0.8)]) == "e5f7"
+assert played(KIWI, [(["f7"], [], 0.2), (["e5", "f7"], [], 0.2), (["e5"], [], 0.8)]) == "e5f7"
 print("PASS half-carried-out moves: blue / green, no red")
 
 

@@ -307,7 +307,11 @@ class Game:
                 last, since = occ, now
             still = now - since
             lifted = base & ~occ
-            touched |= lifted
+            # Every piece back where it was: the turn starts over. Without this a piece of the other
+            # side lifted and put back (a capture taken back, a touched piece, a reed that misread)
+            # would stay "seen empty", and merely lifting a piece that can take it would count as
+            # that capture after SETTLE_S.
+            touched = touched | lifted if occ != base else 0
             if occ in cand and still >= SETTLE_S:
                 m = pick(cand[occ], touched, base)
                 if m is not None:
