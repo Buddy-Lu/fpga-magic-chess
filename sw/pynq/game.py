@@ -76,7 +76,7 @@ def _shift(x, d):
     return x
 
 
-def root_search(hw, pos, depth, moves, deadline=None, exact=False):
+def root_search(hw, pos, depth, moves, deadline=None, exact=False, reps=None):
     """PS handles the root, the PL searches each subtree (depth - 1 plies).
 
     Returns (score, best, nodes, pl_seconds, {move: score}), or None if the deadline aborted it.
@@ -86,8 +86,14 @@ def root_search(hw, pos, depth, moves, deadline=None, exact=False):
     Without exact, every move after the first is searched with a zero window around alpha (PVS):
     it only has to show that it is no better. Only a move that is better gets a second, full search.
     A move that is no better scores alpha, as it did with the open window before.
+
+    reps: {Zobrist hash: times seen} of the game so far. A move back to a position that has
+    already been on the board scores 0 (a draw) without a search, as engines usually do: a side
+    that is ahead then does not walk into a repetition, and one that is behind can aim for it.
+    The PL search itself does not see the game history.
     """
     alpha, best, nodes, secs, scores = -INF, 0, 0, 0.0, {}
+    first = True
 
     def child_search(child, lo, hi):
         nonlocal nodes, secs
@@ -96,16 +102,19 @@ def root_search(hw, pos, depth, moves, deadline=None, exact=False):
         secs += r["seconds"]
         return None if r["aborted"] else -_shift(r["score"], 1)
 
-    for i, m in enumerate(moves):
+    for m in moves:
         child = engine.make(pos, m)
         nodes += 1
-        if exact:
+        if reps and reps.get(engine.hash_of(child)):
+            s = 0
+        elif exact:
             s = child_search(child, -INF, INF)
         else:
             beta = _shift(-alpha, -1)
-            s = child_search(child, beta - 1, beta) if i else None
-            if i == 0 or (s is not None and s > alpha):  # first move, or it beat the zero window
+            s = None if first else child_search(child, beta - 1, beta)
+            if first or (s is not None and s > alpha):  # first searched move, or it beat the zero window
                 s = child_search(child, -INF, beta)
+            first = False
         if s is None:
             return None
         scores[m] = s
@@ -114,15 +123,16 @@ def root_search(hw, pos, depth, moves, deadline=None, exact=False):
     return alpha, best, nodes, secs, scores
 
 
-def think(hw, pos, max_depth=16, budget_s=5.0, on_depth=None, exact=False):
+def think(hw, pos, max_depth=16, budget_s=5.0, on_depth=None, exact=False, reps=None):
     """Iterative deepening at the root; the previous iteration orders the root moves.
 
     The PL search is aborted at the deadline and the last finished iteration is played.
     on_depth(info) is called after every finished iteration (progress display).
+    reps: the game's position counts, see root_search.
     """
     moves, deadline, info = engine.legal_moves(pos), time.monotonic() + budget_s, None
     for depth in range(1, min(max_depth, 16) + 1):  # PL subtrees are 1..15 plies
-        r = root_search(hw, pos, depth, moves, deadline if info else None, exact)
+        r = root_search(hw, pos, depth, moves, deadline if info else None, exact, reps)
         if r is None:
             break
         score, best, nodes, secs, scores = r
@@ -339,7 +349,8 @@ class Game:
                 self._publish(depth=i["depth"], score=white(i["score"]), nodes=i["nodes"])
 
         self._publish(status="thinking", depth=0)
-        info = think(self.hw, self.pos, level["depth"], level["budget_s"], progress, exact=level["noise"] > 0)
+        info = think(self.hw, self.pos, level["depth"], level["budget_s"], progress, exact=level["noise"] > 0,
+                     reps=self.reps)
         m = choose(info, level, engine.legal_moves(self.pos), self.rng)
         self._info = (self.pos, info, level["noise"] > 0)  # labels the move without another search
         hw_nps = info["nodes"] / info["pl_seconds"] if info["pl_seconds"] else 0
@@ -418,7 +429,9 @@ class Game:
         if self._info and self._info[0] is p:
             _, info, exact = self._info
         else:
-            info, exact = think(self.hw, p, ANALYSE_DEPTH, ANALYSE_S, exact=True), True
+            # _apply has already counted the position after m: judge p with the counts from before it.
+            before = self.reps - Counter({engine.hash_of(self.pos): 1})
+            info, exact = think(self.hw, p, ANALYSE_DEPTH, ANALYSE_S, exact=True, reps=before), True
         return effects.classify(p, m, info["scores"], exact) if info else None
 
     def _effects(self, p, m, lab):

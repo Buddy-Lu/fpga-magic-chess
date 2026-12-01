@@ -45,6 +45,20 @@ info = game.think(hw, engine.fen(KIWI), budget_s=0.5)
 assert info["best"] in engine.legal_moves(engine.fen(KIWI)) and info["depth"] >= 3, info
 print("PASS full-feature root search, think() depth", info["depth"])
 
+# A root move back to a position already seen in the game scores 0 and is not searched.
+# Ahead (white a queen up): the repeating move is avoided. Behind (black): it is taken.
+for f, ahead in (("4k3/8/8/8/8/8/8/Q3K3 w - -", True), ("4k3/8/8/8/8/8/8/Q3K3 b - -", False)):
+    p = engine.fen(f)
+    rep = next(m for m in engine.legal_moves(p) if engine.uci(m) in ("a1a2", "e8d8"))
+    seen = {engine.hash_of(engine.make(p, rep)): 1}
+    for exact in (False, True):
+        got, best, _, _, scores = game.root_search(hw, p, 3, engine.legal_moves(p), exact=exact, reps=seen)
+        assert scores[rep] == 0, (f, exact, scores[rep])
+        assert (best != rep and got > 0) if ahead else (best == rep and got == 0), (f, exact, engine.uci(best), got)
+    info = game.think(hw, p, 3, 30.0, reps=seen)
+    assert (info["best"] != rep) if ahead else (info["best"] == rep), (f, engine.uci(info["best"]))
+print("PASS repetition at the root")
+
 # 2. Moves are recognised from occupancy; captures also need the lifted (captured) square.
 def detect(f, uci, lift_target=True):
     p = engine.fen(f)
@@ -390,24 +404,30 @@ import chess_hw
 import play_keyboard
 
 
-class FakeMMIO:
+class FakeRegs:  # stands in for ChessHW._mv, the memoryview of the register map (word index)
     def __init__(self):
         self.writes = []
 
-    def read(self, a):
-        return 5 if a == chess_hw.OCC else 0
+    def __len__(self):
+        return 128
 
-    def write(self, a, v):
-        self.writes.append(a)
+    def __getitem__(self, i):
+        return 5 if i == chess_hw.OCC >> 2 else 0
+
+    def __setitem__(self, i, v):
+        self.writes.append(i)
 
 
 nb = object.__new__(play_keyboard.NoBoard)  # no overlay on a PC
-nb.mmio, nb.board = FakeMMIO(), 7
+nb._mv, nb.board = FakeRegs(), 7
+nb._shadow = [None] * len(nb._mv)
 nb.leds([1] * 64)
-assert nb.occupancy() == 7 and not nb.mmio.writes
+assert nb.occupancy() == 7 and not nb._mv.writes
 nb.live = True
 nb.leds([1] * 64)
-assert nb.occupancy() == 5 and len(nb.mmio.writes) == 64
+assert nb.occupancy() == 5 and len(nb._mv.writes) == 64
+nb.leds([1] * 63 + [2])  # only a changed colour is written again
+assert len(nb._mv.writes) == 65
 print("PASS lobby stats and menu")
 
 if show:

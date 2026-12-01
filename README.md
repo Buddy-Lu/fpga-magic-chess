@@ -28,14 +28,21 @@ played on the physical board.
 
 Speed, measured on the board at 25 MHz with every search feature on: the PL searches about 2.3 M nodes/s
 (about 11 clocks per node), the same C engine on the ARM core about 0.07 M nodes/s. These figures count search
-clocks only. Each `hw.search()` call also costs about 1.3 ms in Python (the register writes that load a position
-and the polling), which is more than the search itself at shallow depths.
+clocks only. Each `hw.search()` call also costs about 0.3 ms in Python (loading the position and polling).
 The earlier 50 MHz bitstream with plain alpha-beta searched 8.4 to 9.3 M nodes/s (about 5.7 clocks per node).
 
 The PS root searches the first move with the full window and every other move with a zero window (PVS),
 re-searching only a move that beats it. On the board (`bench_pvs.py`, five positions, TT cleared per run) this
 makes iterative deepening to depth 8 1.36 times as fast in total (up to 1.77 times in one position), and within
 3 s or 5 s it finishes one or two plies deeper in 8 of 10 cases, never fewer. Depths 1 to 5 take the same time.
+
+`ChessHW` reads and writes the registers through a memoryview of pynq's mapping and skips a register whose
+value has not changed. On the PYNQ v2.5 image `mmio.write` takes about 29 us and `mmio.read` about 19 us, the
+memoryview about 5 us and 2 us, and the children of one position share most of their bitboards. This cut the
+Python cost of one `hw.search()` from about 1.2 ms to 0.3 ms. Measured on the board against the previous
+`chess_hw.py`, five positions: a level's move now takes Beginner 0.05 → 0.02 s, Casual 0.11 → 0.04 s,
+Club 0.21 → 0.11 s, Strong 0.56 → 0.40 s (and it now always finishes its 5 plies within 1.5 s), Expert
+0.97 → 0.70 s, and the analysis behind a human move's label 0.28 → 0.15 s. Search results are unchanged.
 
 ## Layout
 
@@ -161,7 +168,9 @@ Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikim
 - The PL search: fail-hard alpha-beta with quiescence (captures; all evasions in check),
   TT move / MVV-LVA captures / killer / quiet move order, 32K-entry TT, null move (R = 2)
   and LMR. Subtrees are 0..15 plies; the PS root adds one (PVS, see Speed above), and `think()`
-  aborts the PL at the time budget. There is no repetition detection inside the search.
+  aborts the PL at the time budget. There is no repetition detection inside the PL search; at the
+  root, a move back to a position the game has already seen scores 0 (a draw) without a search, so
+  the side that is ahead avoids a repetition and the side that is behind can aim for one.
 - The TT keeps its contents between moves; `Game.play()` clears it at the start (CTRL bit 3).
 - A game ends by checkmate, stalemate, resignation, threefold repetition (Zobrist hash, en passant square
   included), the 50-move rule, bare kings or one minor piece, or 400 plies.
