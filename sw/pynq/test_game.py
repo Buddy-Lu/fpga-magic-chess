@@ -45,6 +45,20 @@ info = game.think(hw, engine.fen(KIWI), budget_s=0.5)
 assert info["best"] in engine.legal_moves(engine.fen(KIWI)) and info["depth"] >= 3, info
 print("PASS full-feature root search, think() depth", info["depth"])
 
+# A root move back to a position already seen in the game scores 0 and is not searched.
+# Ahead (white a queen up): the repeating move is avoided. Behind (black): it is taken.
+for f, ahead in (("4k3/8/8/8/8/8/8/Q3K3 w - -", True), ("4k3/8/8/8/8/8/8/Q3K3 b - -", False)):
+    p = engine.fen(f)
+    rep = next(m for m in engine.legal_moves(p) if engine.uci(m) in ("a1a2", "e8d8"))
+    seen = {engine.hash_of(engine.make(p, rep)): 1}
+    for exact in (False, True):
+        got, best, _, _, scores = game.root_search(hw, p, 3, engine.legal_moves(p), exact=exact, reps=seen)
+        assert scores[rep] == 0, (f, exact, scores[rep])
+        assert (best != rep and got > 0) if ahead else (best == rep and got == 0), (f, exact, engine.uci(best), got)
+    info = game.think(hw, p, 3, 30.0, reps=seen)
+    assert (info["best"] != rep) if ahead else (info["best"] == rep), (f, engine.uci(info["best"]))
+print("PASS repetition at the root")
+
 # 2. Moves are recognised from occupancy; captures also need the lifted (captured) square.
 def detect(f, uci, lift_target=True):
     p = engine.fen(f)
@@ -214,6 +228,123 @@ col = {engine._sq(sq): c for sq, c in enumerate(g.hw.colours) if c}
 assert {s for s, c in col.items() if c == game.ORANGE} == {"d7", "f7", "g6"}, col  # captures
 assert {s for s, c in col.items() if c == game.DIM_GREEN} == {"c4", "d3", "g4", "c6"}, col  # empty squares
 print("PASS held piece: green hints stay under the capture question")
+
+
+# 4d2. A move half carried out: the rest of it in the FPGA's colours (blue = lift here, green = put
+#      a piece here), at once and never red. Only a board that no legal move can come from blinks red.
+class Frozen(game.Game):  # the board stays as given; every colour each square shows is collected
+    def idle(self):
+        self.hw.board = self.fixed
+        for sq, c in enumerate(self.hw.colours):
+            if c:
+                self.seen.setdefault(engine._sq(sq), set()).add(c)
+        if time.monotonic() > self.until:
+            raise Stop
+
+
+def half_move(f, lift, put=(), secs=0.4):
+    p = engine.fen(f)
+    occ = p.occ()
+    for s in lift:
+        occ &= ~(1 << game_sq(s))
+    for s in put:
+        occ |= 1 << game_sq(s)
+    g = Frozen(SimHW(), white=None, black=None, two_players=True, compare_sw=False)
+    g.pos, g.fixed, g.seen, g.until = p, occ, {}, time.monotonic() + secs
+    g._publish(status="your move")
+    try:
+        g._human_move()
+    except Stop:
+        pass
+    return g.seen
+
+
+def game_sq(s):
+    return "abcdefgh".index(s[0]) + 8 * (int(s[1]) - 1)
+
+
+game.ILLEGAL_S = 0.05
+B, G = game.BLUE, game.GREEN
+# Capture with both pieces in the air (Ne5xf7: the f7 pawn and the e5 knight are lifted): put it on f7.
+assert half_move(KIWI, ["e5", "f7"]) == {"f7": {G}}, half_move(KIWI, ["e5", "f7"])
+# Castling, king first: then the rook, h1 -> f1 (a1 -> d1 on the queen side).
+assert half_move(KIWI, ["e1"], ["g1"]) == {"h1": {B}, "f1": {G}}, half_move(KIWI, ["e1"], ["g1"])
+assert half_move(KIWI, ["e1"], ["c1"]) == {"a1": {B}, "d1": {G}}, half_move(KIWI, ["e1"], ["c1"])
+# En passant, pawn first: then take the d5 pawn off.
+EP = "4k3/8/8/3pP3/8/8/8/4K3 w - d6"
+assert half_move(EP, ["e5"], ["d6"]) == {"d5": {B}}, half_move(EP, ["e5"], ["d6"])
+# Two pieces that no legal move lifts together (a2 and a8): red, as before (red is on every other
+# half second, so watch for more than one second).
+assert {s for s, cs in half_move(KIWI, ["a2", "a8"], secs=1.2).items() if game.RED in cs} == {"a2", "a8"}
+game.ILLEGAL_S = 3.0
+
+
+class Steps(game.Game):  # the board goes through (occupancy, seconds) steps; colours of the last step
+    def idle(self):
+        now = time.monotonic()
+        if now >= self.t_end:
+            if not self.steps:
+                raise Stop
+            self.fixed, secs = self.steps.pop(0)
+            self.t_start, self.t_end, self.seen = now, now + secs, set()
+        self.hw.board = self.fixed
+        if now - self.t_start > 0.1:  # the LEDs of the step before are still on in its first loop
+            self.seen |= {engine._sq(sq) for sq, c in enumerate(self.hw.colours) if c}
+
+
+def put_back(f, lift, put):  # half a move, held 0.5 s, then every piece back where it was
+    p = engine.fen(f)
+    occ = p.occ()
+    for s in lift:
+        occ &= ~(1 << game_sq(s))
+    for s in put:
+        occ |= 1 << game_sq(s)
+    g = Steps(SimHW(), white=None, black=None, two_players=True, compare_sw=False)
+    g.pos, g.steps, g.t_end = p, [(occ, 0.5), (p.occ(), 0.6)], 0
+    g.hw.board = p.occ()
+    g._publish(status="your move")
+    try:
+        return g._human_move(), g.seen
+    except Stop:
+        return None, g.seen
+
+
+# Putting the pieces back is no move, and the LEDs go dark again.
+assert put_back(KIWI, ["e5", "f7"], []) == (None, set())
+assert put_back(KIWI, ["e1"], ["g1"]) == (None, set())
+
+
+def played(f, steps):  # steps: (lifted squares, squares put down, seconds); the move taken, or None
+    p = engine.fen(f)
+    seq = []
+    for lift, put, secs in steps:
+        occ = p.occ()
+        for s in lift:
+            occ &= ~(1 << game_sq(s))
+        for s in put:
+            occ |= 1 << game_sq(s)
+        seq.append((occ, secs))
+    g = Steps(SimHW(), white=None, black=None, two_players=True, compare_sw=False)
+    g.pos, g.steps, g.t_end = p, seq, 0
+    g.hw.board = p.occ()
+    g._publish(status="your move")
+    try:
+        return engine.uci(g._human_move())
+    except Stop:
+        return None
+
+
+# Once every piece is back where it was, the turn starts over: the f7 pawn seen empty before does not
+# make a merely lifted e5 knight a capture on f7 (taken back, a touched pawn, a reed that misread).
+HOLD = ([], [], 0.3), (["e5"], [], 0.8)  # back on the start position, then only the knight in the air
+assert played(KIWI, [(["e5", "f7"], [], 0.4), *HOLD]) is None
+assert played(KIWI, [(["f7"], [], 0.4), *HOLD]) is None
+assert played(KIWI, [(["f7"], [], 0.03), *HOLD]) is None
+# Still a capture: the pawn lifted and put back while the knight is in the air (as the capture question
+# asks), and the plain way, pawn off first and the knight put on f7.
+assert played(KIWI, [(["e5"], [], 0.2), (["e5", "f7"], [], 0.2), (["e5"], [], 0.8)]) == "e5f7"
+assert played(KIWI, [(["f7"], [], 0.2), (["e5", "f7"], [], 0.2), (["e5"], [], 0.8)]) == "e5f7"
+print("PASS half-carried-out moves: blue / green, no red")
 
 
 # 4e. Two players on the board: both sides are moved by hand, every move is labelled, a mate ends it.
@@ -390,24 +521,30 @@ import chess_hw
 import play_keyboard
 
 
-class FakeMMIO:
+class FakeRegs:  # stands in for ChessHW._mv, the memoryview of the register map (word index)
     def __init__(self):
         self.writes = []
 
-    def read(self, a):
-        return 5 if a == chess_hw.OCC else 0
+    def __len__(self):
+        return 128
 
-    def write(self, a, v):
-        self.writes.append(a)
+    def __getitem__(self, i):
+        return 5 if i == chess_hw.OCC >> 2 else 0
+
+    def __setitem__(self, i, v):
+        self.writes.append(i)
 
 
 nb = object.__new__(play_keyboard.NoBoard)  # no overlay on a PC
-nb.mmio, nb.board = FakeMMIO(), 7
+nb._mv, nb.board = FakeRegs(), 7
+nb._shadow = [None] * len(nb._mv)
 nb.leds([1] * 64)
-assert nb.occupancy() == 7 and not nb.mmio.writes
+assert nb.occupancy() == 7 and not nb._mv.writes
 nb.live = True
 nb.leds([1] * 64)
-assert nb.occupancy() == 5 and len(nb.mmio.writes) == 64
+assert nb.occupancy() == 5 and len(nb._mv.writes) == 64
+nb.leds([1] * 63 + [2])  # only a changed colour is written again
+assert len(nb._mv.writes) == 65
 print("PASS lobby stats and menu")
 
 if show:

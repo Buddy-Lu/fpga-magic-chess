@@ -76,39 +76,63 @@ def _shift(x, d):
     return x
 
 
-def root_search(hw, pos, depth, moves, deadline=None, exact=False):
+def root_search(hw, pos, depth, moves, deadline=None, exact=False, reps=None):
     """PS handles the root, the PL searches each subtree (depth - 1 plies).
 
     Returns (score, best, nodes, pl_seconds, {move: score}), or None if the deadline aborted it.
     With the TT, null move and LMR off this gives the same score as engine.search(pos, depth).
     exact: search every move with the full window, so every score is a value and not just a bound.
+
+    Without exact, every move after the first is searched with a zero window around alpha (PVS):
+    it only has to show that it is no better. Only a move that is better gets a second, full search.
+    A move that is no better scores alpha, as it did with the open window before.
+
+    reps: {Zobrist hash: times seen} of the game so far. A move back to a position that has
+    already been on the board scores 0 (a draw) without a search, as engines usually do: a side
+    that is ahead then does not walk into a repetition, and one that is behind can aim for it.
+    The PL search itself does not see the game history.
     """
     alpha, best, nodes, secs, scores = -INF, 0, 0, 0.0, {}
+    first = True
+
+    def child_search(child, lo, hi):
+        nonlocal nodes, secs
+        r = hw.search(child, depth - 1, lo, hi, deadline=deadline)  # depth 0 = quiescence
+        nodes += r["nodes"]
+        secs += r["seconds"]
+        return None if r["aborted"] else -_shift(r["score"], 1)
+
     for m in moves:
         child = engine.make(pos, m)
         nodes += 1
-        beta = INF if exact else _shift(-alpha, -1)
-        r = hw.search(child, depth - 1, -INF, beta, deadline=deadline)  # depth 0 = quiescence
-        if r["aborted"]:
+        if reps and reps.get(engine.hash_of(child)):
+            s = 0
+        elif exact:
+            s = child_search(child, -INF, INF)
+        else:
+            beta = _shift(-alpha, -1)
+            s = None if first else child_search(child, beta - 1, beta)
+            if first or (s is not None and s > alpha):  # first searched move, or it beat the zero window
+                s = child_search(child, -INF, beta)
+            first = False
+        if s is None:
             return None
-        s = -_shift(r["score"], 1)
-        nodes += r["nodes"]
-        secs += r["seconds"]
         scores[m] = s
         if s > alpha:
             alpha, best = s, m
     return alpha, best, nodes, secs, scores
 
 
-def think(hw, pos, max_depth=16, budget_s=5.0, on_depth=None, exact=False):
+def think(hw, pos, max_depth=16, budget_s=5.0, on_depth=None, exact=False, reps=None):
     """Iterative deepening at the root; the previous iteration orders the root moves.
 
     The PL search is aborted at the deadline and the last finished iteration is played.
     on_depth(info) is called after every finished iteration (progress display).
+    reps: the game's position counts, see root_search.
     """
     moves, deadline, info = engine.legal_moves(pos), time.monotonic() + budget_s, None
     for depth in range(1, min(max_depth, 16) + 1):  # PL subtrees are 1..15 plies
-        r = root_search(hw, pos, depth, moves, deadline if info else None, exact)
+        r = root_search(hw, pos, depth, moves, deadline if info else None, exact, reps)
         if r is None:
             break
         score, best, nodes, secs, scores = r
@@ -270,8 +294,12 @@ class Game:
     def _human_move(self):
         cand, base = candidates(self.pos), self.pos.occ()
         legal = engine.legal_moves(self.pos)
+        # Every square a move changes or passes through: from, to (also for a capture, whose victim
+        # is lifted first), the rook of a castling move, the pawn taken en passant.
+        final = {m: engine.make(self.pos, m).occ() for m in legal}
+        span = {m: base ^ final[m] | 1 << (m & 63) | 1 << (m >> 6 & 63) for m in legal}
         king = (self.pos.bb[self.pos.side * 6 + 5]).bit_length() - 1
-        last, since, touched, ask, warned = None, time.monotonic(), 0, [], None
+        last, since, touched, ask, warned, guided = None, time.monotonic(), 0, [], None, None
         while True:
             occ = self._occ("you")
             now = time.monotonic()
@@ -279,7 +307,11 @@ class Game:
                 last, since = occ, now
             still = now - since
             lifted = base & ~occ
-            touched |= lifted
+            # Every piece back where it was: the turn starts over. Without this a piece of the other
+            # side lifted and put back (a capture taken back, a touched piece, a reed that misread)
+            # would stay "seen empty", and merely lifting a piece that can take it would count as
+            # that capture after SETTLE_S.
+            touched = touched | lifted if occ != base else 0
             if occ in cand and still >= SETTLE_S:
                 m = pick(cand[occ], touched, base)
                 if m is not None:
@@ -302,9 +334,26 @@ class Game:
                 for m in legal:
                     if m & 63 == sq:
                         leds[m >> 6 & 63] = DIM_GREEN
+            # A move half carried out (both pieces of a capture in the air, the king castled before
+            # the rook, an en passant pawn moved before the taken one is lifted): show the rest of it
+            # at once in the colours of the FPGA's moves, blue = lift a piece here, green = put one here.
+            # A board that is already a whole legal move is left to the code above.
+            rest = []
+            if not one_up and occ != base and occ not in cand:
+                rest = [m for m in legal if not (occ ^ base) & ~span[m]]
             if ask and occ in cand:  # the capture question goes over the green hints, which stay on the rest
                 for m in ask:
                     leds[m >> 6 & 63] = ORANGE
+            elif rest:
+                for m in rest:
+                    todo = (occ ^ final[m]) & span[m]
+                    for sq in range(64):
+                        if todo >> sq & 1:
+                            leds[sq] = GREEN if final[m] >> sq & 1 else BLUE
+                if guided != occ:
+                    guided = occ
+                    self._note("half done: %s, to do %s" % (" ".join(engine.uci(m) for m in rest),
+                                                            diff(final[rest[0]], occ)))
             elif not one_up and occ != base and still >= ILLEGAL_S:  # not a legal move: blink what differs
                 if warned != occ:
                     warned = occ
@@ -325,7 +374,8 @@ class Game:
                 self._publish(depth=i["depth"], score=white(i["score"]), nodes=i["nodes"])
 
         self._publish(status="thinking", depth=0)
-        info = think(self.hw, self.pos, level["depth"], level["budget_s"], progress, exact=level["noise"] > 0)
+        info = think(self.hw, self.pos, level["depth"], level["budget_s"], progress, exact=level["noise"] > 0,
+                     reps=self.reps)
         m = choose(info, level, engine.legal_moves(self.pos), self.rng)
         self._info = (self.pos, info, level["noise"] > 0)  # labels the move without another search
         hw_nps = info["nodes"] / info["pl_seconds"] if info["pl_seconds"] else 0
@@ -404,7 +454,9 @@ class Game:
         if self._info and self._info[0] is p:
             _, info, exact = self._info
         else:
-            info, exact = think(self.hw, p, ANALYSE_DEPTH, ANALYSE_S, exact=True), True
+            # _apply has already counted the position after m: judge p with the counts from before it.
+            before = self.reps - Counter({engine.hash_of(self.pos): 1})
+            info, exact = think(self.hw, p, ANALYSE_DEPTH, ANALYSE_S, exact=True, reps=before), True
         return effects.classify(p, m, info["scores"], exact) if info else None
 
     def _effects(self, p, m, lab):

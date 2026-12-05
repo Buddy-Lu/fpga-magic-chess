@@ -103,17 +103,33 @@ class ChessHW:
         self.clk_hz = Clocks.fclk0_mhz * 1e6
         if self.mmio.read(ID) != 0x43485331:
             raise RuntimeError("magic_chess ID register mismatch: wrong bitstream?")
+        # Registers are accessed through a memoryview of pynq's mapping: on the PYNQ v2.5 image
+        # mmio.write takes ~29 us and mmio.read ~19 us, the memoryview ~5 us and ~2 us.
+        # _shadow holds what was last written to each data register (None = not written yet, so
+        # the first write always goes out), and a value that has not changed is not written again:
+        # the children of one position share most of their bitboards. Every write must go
+        # through _wr, or the shadow no longer matches the register.
+        self._mv = memoryview(self.mmio.array)
+        self._shadow = [None] * len(self._mv)
+
+    def _rd(self, a):
+        return self._mv[a >> 2]
+
+    def _wr(self, a, v):
+        if self._shadow[a >> 2] != v:
+            self._mv[a >> 2] = v
+            self._shadow[a >> 2] = v
 
     def _r64(self, a):
-        return self.mmio.read(a) | self.mmio.read(a + 4) << 32
+        return self._mv[a >> 2] | self._mv[(a >> 2) + 1] << 32
 
     def search(self, pos, depth, alpha=-engine.INF, beta=engine.INF, perft=False, deadline=None):
         """Run one PL subtree search (depth 0..15, 0 = quiescence only). Returns a dict of results.
 
         Past `deadline` (time.monotonic()) the search is aborted and aborted=True is returned.
         """
-        w = self.mmio.write
-        for i, b in enumerate(pos.bb):
+        w, mv = self._wr, self._mv
+        for i, b in enumerate(list(pos.bb)):
             w(BB + 8 * i, b & 0xFFFFFFFF)
             w(BB + 8 * i + 4, b >> 32)
         h = engine.hash_of(pos)
@@ -122,18 +138,18 @@ class ChessHW:
         w(MISC, pos.side | pos.castle << 1 | pos.ep << 5)
         w(ALPHA, alpha & 0xFFFF)
         w(BETA, beta & 0xFFFF)
-        w(CTRL, START | perft * PERFT | depth << 4)
-        while not self.mmio.read(STATUS) & 2:
+        mv[CTRL >> 2] = START | perft * PERFT | depth << 4  # a pulse: always written
+        st = STATUS >> 2
+        while not mv[st] & 2:
             if deadline is not None and time.monotonic() > deadline:
-                w(CTRL, ABORT)
-        cycles = self._r64(CYCLES)
-        return dict(score=_s16(self.mmio.read(SCORE)), best=self.mmio.read(BEST), nodes=self._r64(NODES),
-                    leaves=self._r64(LEAVES), seconds=cycles / self.clk_hz,
-                    aborted=bool(self.mmio.read(STATUS) & 4))
+                mv[CTRL >> 2] = ABORT
+        return dict(score=_s16(mv[SCORE >> 2]), best=mv[BEST >> 2], nodes=self._r64(NODES),
+                    leaves=self._r64(LEAVES) if perft else 0, seconds=self._r64(CYCLES) / self.clk_hz,
+                    aborted=bool(mv[st] & 4))
 
     def clear_tt(self):
-        self.mmio.write(CTRL, CLEAR)
-        while self.mmio.read(STATUS) & 1:
+        self._mv[CTRL >> 2] = CLEAR
+        while self._mv[STATUS >> 2] & 1:
             pass
 
     def occupancy(self):
@@ -142,7 +158,7 @@ class ChessHW:
     def leds(self, colours):
         """colours: 64 values 0xRRGGBB indexed by square."""
         for sq, c in enumerate(colours):
-            self.mmio.write(LED + 4 * led_index(sq), cap(c))
+            self._wr(LED + 4 * led_index(sq), cap(c))
 
 
 class SimHW:
