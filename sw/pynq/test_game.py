@@ -840,4 +840,144 @@ if show:
     out.effect("pop", st, lambda: ticks.append(1), [m >> 6 & 63])
     assert (out.clean[hdmi.Y0:hdmi.Y0 + 8 * hdmi.SQ] == full[hdmi.Y0:hdmi.Y0 + 8 * hdmi.SQ]).all()
     print("PASS badges, end card, effects, confetti")
+
+if show:
+    # 18. Dead reeds: the screen is the truth. Purple = a piece the screen has and no reed sees.
+    class Q(FakeInp):  # every get() hands out the next event (Game.idle polls without a timeout)
+        def get(self, timeout=0):
+            return self.events.pop(0) if self.events else None
+
+    class Board(game.Game):  # the reeds read hw.board; the dead ones never see a piece
+        reeds_dead, polls, stop_after, snap = 0, 0, None, None
+
+        def idle(self):
+            self.hw.board &= ~self.reeds_dead
+            super().idle()
+            self.polls += 1
+            if self.stop_after and self.polls >= self.stop_after:
+                self.snap = list(self.hw.colours)
+                raise Stop
+
+    def board(dead_reeds, known=0, events=(), fen=engine.START_FEN, white=None, black=game.LEVELS[0]):
+        hw = SimHW()
+        g = Board(hw, white=white, black=black, show=Ui(), inp=Q(*events), compare_sw=False, log=io.StringIO())
+        g.dead = known  # squares found dead earlier in this game
+        g.reeds_dead, g.pos = dead_reeds, engine.fen(fen)
+        hw.board = g.pos.occ() & ~dead_reeds
+        g._publish(status="your move", dead=g._dead_list())
+        return g
+
+    c7, e2, e4, e5, d2, d4 = 50, 12, 28, 36, 11, 27
+    start = engine.fen().occ()
+
+    # Setup: c7 never reads. Enter forces the start: c7 is dead and purple, the only purple LED.
+    g = board(1 << c7, events=[("key", "enter")])
+    g._publish(status="set up the pieces")
+    g._wait_board(start, [0] * 64)
+    assert g.dead == 1 << c7 and g.state["dead"] == (c7,)
+    g._leds([0] * 64)
+    assert [sq for sq, c in enumerate(g.hw.colours) if c == game.PURPLE] == [c7]
+    assert "dead reed c7 (setup forced)" in g.log.getvalue()
+    # The next game on the same hw (the lobby keeps one for its whole run) starts with no dead square:
+    # c7 is read again, no purple on the screen or the LEDs.
+    g2 = Board(g.hw, white=None, black=game.LEVELS[0], show=Ui(), inp=Q(), compare_sw=False, log=io.StringIO())
+    assert g2.dead == 0 and g2.state["dead"] == (), (g2.dead, g2.state["dead"])
+    g2.hw.board = start
+    g2._wait_board(start, [0] * 64)
+    g2._leds([0] * 64)
+    assert game.PURPLE not in g2.hw.colours
+    assert not g2._seen(start & ~(1 << c7)) >> c7 & 1
+    # ... or a click on the red square (e7); a click on a dead square (c7, which reads fine now) reads it again.
+    g = board(1 << 52, known=1 << c7, events=[at("click", c7), at("click", 52)])
+    g._wait_board(start, [0] * 64)
+    assert g.dead == 1 << 52 and "reed c7 read again" in g.log.getvalue(), g.log.getvalue()
+    # A screen frame with dead squares: a purple corner, and update() patches it like a full redraw.
+    ui = Ui()
+    ui(dict(g.state, pos=engine.fen(), status="your move", dead=()))
+    ui.update(dict(ui.state, dead=(c7, e4)))
+    x, y = hdmi._xy(c7, False)
+    assert (ui.img[y + hdmi.SQ - 3, x + 3] == hdmi.PURPLE).all()
+
+    # From a dead square: click the piece (it stays purple, its targets green), click again lets go,
+    # then the piece and where it goes make the move.
+    g = board(1 << e2, known=1 << e2, events=[at("click", e2)])
+    g.stop_after = 6
+    try:
+        g._human_move()
+    except Stop:
+        pass
+    assert g.state["sel"] == e2 and set(g.state["targets"]) == {20, e4}
+    assert g.snap[e2] == game.PURPLE and g.snap[e4] == g.snap[20] == game.DIM_GREEN
+    g = board(1 << e2, known=1 << e2, events=[at("click", e2), at("click", e2), at("click", e2), at("click", e4)])
+    assert engine.uci(g._human_move()) == "e2e4" and g.state["sel"] is None
+    # ... or moved by hand: e2 is not read, so a piece turning up on e4 is the only change. Not purple after.
+    g = board(1 << e2, known=1 << e2)
+    g.hw.board |= 1 << e4
+    g.reeds_dead = 0
+    g.hw.board &= ~(1 << e2)
+    assert engine.uci(g._human_move()) == "e2e4"
+    g._apply(next(x for x in engine.legal_moves(g.pos) if engine.uci(x) == "e2e4"))
+    g._leds([0] * 64)
+    assert game.PURPLE not in g.hw.colours
+
+    # Onto a dead square: lift the d2 pawn for real (its reed sees that), then click d4.
+    g = board(1 << d4, known=1 << d4, events=[None, None, at("click", d4)])
+    g.hw.board &= ~(1 << d2)
+    assert engine.uci(g._human_move()) == "d2d4"
+    # Lifting alone is no move (it would look the same): the green hints show, nothing is played.
+    g = board(1 << d4, known=1 << d4)
+    g.hw.board &= ~(1 << d2)
+    g.stop_after = 30
+    try:
+        g._human_move()
+        raise AssertionError("a lifted pawn must not move onto the dead d4 by itself")
+    except Stop:
+        pass
+    assert g.snap[d4] == game.DIM_GREEN
+
+    # A dead reed nobody knew about: the e2 pawn is clicked, its reed does not see it, DEAD_S later
+    # e2 is dead (purple) and the turn goes on with the pawn still picked up; then e4 finishes it.
+    game.DEAD_S = 0.2
+    g = board(1 << e2, events=[at("click", e2)] + [None] * 30 + [at("click", e4)])
+    assert engine.uci(g._human_move()) == "e2e4" and g.dead == 1 << e2
+    assert "dead reed e2 (clicked; its reed never saw the piece)" in g.log.getvalue()
+    # The FPGA's move onto a square whose reed is dead: blinks red, then DEAD_S still -> taken, dead.
+    g = board(0, fen="rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -", white=None, black=game.LEVELS[2])
+
+    class Fpga(Board):
+        def idle(self):
+            st = self.state
+            if st["status"].startswith("move the engine"):
+                m = st["last"]
+                self.hw.board = engine.make(self.pos, m).occ() & ~(1 << (m >> 6 & 63))
+            Board.idle(self)
+
+    g.__class__ = Fpga
+    m = g._engine_move()
+    assert g.dead == 1 << (m >> 6 & 63), (engine.uci(m), g.dead)
+    # Next to it, a piece the FPGA moves FROM a dead square: only the readable squares are compared.
+    g = board(0, fen="rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -", white=None, black=game.LEVELS[2])
+    g.__class__ = Fpga
+    g.dead = 0xFF << 48  # every black pawn's reed is dead
+
+    def fpga_idle(self):
+        st = self.state
+        if st["status"].startswith("move the engine"):
+            self.hw.board = engine.make(self.pos, st["last"]).occ() & ~self.dead
+        Board.idle(self)
+
+    g.idle = fpga_idle.__get__(g)
+    m = g._engine_move()
+    assert m in engine.legal_moves(g.pos)
+    game.DEAD_S = 5.0
+
+    # Board test in the lobby: the walk, then a green LED and a pawn on the screen per occupied square.
+    hw = SimHW()
+    hw.board = 1 << c7 | 1 << e4
+    shown = []
+    lobby.board_test(hw, shown.append, Q(*[None] * 5 + [("key", "back")]), walk_s=0)
+    assert shown[-1]["status"] == "board test" and shown[-1]["pos"].bb[0] == hw.board
+    assert [sq for sq, c in enumerate(hw.colours) if c] == [e4, c7]
+    hdmi.draw(shown[-1])
+    print("PASS dead reeds: forced setup, purple, clicked moves, found while playing; board test")
 print("ALL PASS")

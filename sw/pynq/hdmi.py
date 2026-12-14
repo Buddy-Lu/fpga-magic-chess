@@ -37,6 +37,7 @@ ACCENT = (129, 182, 76)                                 # green buttons
 YELLOW, PINK = (247, 199, 72), (235, 97, 80)
 # The engine's pending move uses the colours of the LEDs on the board: pick up blue, put down green.
 BLUE, GREEN = (61, 90, 254), (0, 200, 110)
+PURPLE = (214, 40, 170)    # a dead reed: game.PURPLE on the LEDs
 INK = (17, 17, 17)
 # Bytes of one pixel in the VDMA frame buffer, lowest first. rgb2dvi takes the 24-bit word as
 # {R, B, G}, so memory order is G, B, R. If two colours are swapped on the screen, permute this.
@@ -223,7 +224,10 @@ def _status(state):
         head = {"1-0": "White wins", "0-1": "Black wins"}.get(r, "Draw")
         return [(head, None)], "%s · %s" % (r.replace("1/2", "½"), why) if why else r, PINK
     if s.startswith("set"):
-        return [("Set up the board", None)], "Wrong squares glow red", YELLOW
+        return [("Set up the board", None)], "Red = wrong. Click it or press Enter to skip", YELLOW
+    if s == "board test":
+        n = bin(pos.occ()).count("1")
+        return [("Board test", None)], "%d piece%s seen · Esc or right click: back" % (n, "" if n == 1 else "s"), ACCENT
     return [(s, None)], "", FAINT
 
 
@@ -314,6 +318,9 @@ def _render(state, hide=(), board_only=False):
             if sq not in hide:
                 _paste(img, i, _xy(sq, flip))
             b &= b - 1
+    for sq in state.get("dead", ()):  # reed not read: a purple corner, like the LED
+        x, y = _xy(sq, flip)
+        d.polygon([(x, y + SQ - 1), (x + 22, y + SQ - 1), (x, y + SQ - 23)], fill=PURPLE)
     if state.get("badge") and last:  # label of the last move, in the corner of its square
         x, y = _xy(last >> 6 & 63, flip)
         _badge(d, x + SQ - 15, y + 15, state["badge"])
@@ -412,7 +419,8 @@ def draw(state, hide=()):
 
 
 def _marks(state, sq):
-    return sq == state.get("sel"), sq in state.get("targets", ()), sq == state.get("cur"), sq == state.get("lift")
+    return (sq == state.get("sel"), sq in state.get("targets", ()), sq == state.get("cur"), sq == state.get("lift"),
+            sq in state.get("dead", ()))
 
 
 def ui_patches(old, new):

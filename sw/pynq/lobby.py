@@ -19,7 +19,7 @@ from chess_hw import ABORT, CTRL
 from game import LEVELS, Game, label
 from play_keyboard import Keyboard, NoBoard, say
 
-MENU = ["Play on board", "Two players", "Play vs FPGA", "AI vs AI", "History & stats", "Quit"]
+MENU = ["Play on board", "Two players", "Play vs FPGA", "AI vs AI", "Board test", "History & stats", "Quit"]
 ALIAS = {"w": "up", "k": "up", "s": "down", "j": "down", "q": "back"}
 
 
@@ -159,6 +159,43 @@ def menu(show, view, crumbs, items, sel=0, inp=None):
                     break
 
 
+def board_test(hw, show, inp, walk_s=0.12):
+    """bringup.py's check inside the lobby: one white LED walks a1..h8, then every square whose reed
+    sees a piece glows green (and shows a pawn on the screen) until Esc / right click / Ctrl-C."""
+    import engine
+
+    def leave():
+        while inp:
+            ev = inp.get()
+            if not ev:
+                return False
+            if ev == ("key", "back") or ev[0] == "rclick":
+                return True
+        return False
+
+    def screen(occ):
+        p = engine.Pos()
+        p.bb[0] = occ
+        show(dict(pos=p, status="board test", flip=False, players=("Board", "Board"), humans=(True, True)))
+
+    screen(0)
+    for sq in range(64):
+        hw.leds([0x404040 if i == sq else 0 for i in range(64)])
+        end = time.monotonic() + walk_s
+        while time.monotonic() < end:
+            if leave():
+                return
+            time.sleep(0.02)
+    last = None
+    while not leave():
+        occ = hw.occupancy()
+        if occ != last:
+            last = occ
+            hw.leds([0x004000 if occ >> sq & 1 else 0 for sq in range(64)])
+            screen(occ)
+        time.sleep(0.02)
+
+
 def level_items():
     return ["%-9s %s" % (lv["name"], "≈%d Elo" % lv["elo"] if lv["elo"] else "full strength") for lv in LEVELS]
 
@@ -180,6 +217,17 @@ def main():
             continue
         if MENU[i] == "Quit":
             return
+        if MENU[i] == "Board test":
+            say("Board test: put pieces on the board, each square glows green. Esc or Ctrl-C to go back.")
+            hw.live = True
+            try:
+                board_test(hw, out, inp)
+            except KeyboardInterrupt:
+                pass
+            finally:
+                hw.leds([0] * 64)
+                hw.live = False
+            continue
         if MENU[i] == "History & stats":
             rows = ["%s  %s vs %s  %s  %s" % (r["date"][5:], r["white"], r["black"], r["result"], r["reason"])
                     for r in records[::-1]] or ["No games yet"]
