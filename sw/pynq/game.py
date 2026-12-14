@@ -6,8 +6,17 @@
 
 The reeds only report which squares are occupied, so a human move is recognised
 by comparing the board with the occupancy each legal move would produce.
+
+Dead reeds: the screen's position is the truth, the reeds are only an input. A square in self.dead
+is never read; the position says what is on it, and its LED glows PURPLE while the position has a
+piece there. Squares become dead when the setup is forced (Enter or a click on a red square), when a
+piece is clicked on screen that its reed does not see, and when the FPGA's move is carried out
+except for a piece its reed does not see. Moves that a dead square hides are made with the mouse:
+click a piece (again to let go), then where it goes; or lift a piece for real and click its target.
 """
 import random
+import select
+import sys
 import time
 from collections import Counter
 
@@ -16,6 +25,9 @@ import engine
 from engine import INF, MATE
 
 RED, GREEN, BLUE, ORANGE, DIM_GREEN = 0xFF0000, 0x00FF00, 0x0000FF, 0xFF6000, 0x003000
+# ponytail: purple that leans red so it is not taken for the blue "pick up" LED; tune on the strip.
+PURPLE = 0xFF00C0
+DEAD_S = 5.0      # FPGA's move done except pieces no reed sees, this long: those reeds are dead
 
 SETTLE_S = 0.3    # board must be still this long before a move is accepted
 ILLEGAL_S = 3.0   # still but matching no legal move for this long -> red warning
@@ -145,6 +157,10 @@ def think(hw, pos, max_depth=16, budget_s=5.0, on_depth=None, exact=False, reps=
     return info
 
 
+def os_tty():
+    return sys.platform != "win32" and sys.stdin is not None and sys.stdin.isatty()  # Windows calls NUL a tty
+
+
 def diff(occ, ref):
     """Squares where occupancy occ differs from ref: '+e4' occupied only in occ, '-e2' only in ref."""
     return " ".join(("+" if occ >> sq & 1 else "-") + engine._sq(sq) for sq in range(64) if (occ ^ ref) >> sq & 1)
@@ -203,22 +219,72 @@ class Game:
         self.reps, self.halfmove = Counter([engine.hash_of(self.pos)]), 0
         self.nps, self.max_depth_seen = [], 0
         self.record = None
+        # Squares whose reed is not read, kept on hw for the next game (none in a game on the screen only).
+        self.dead = getattr(hw, "dead", 0) if getattr(hw, "live", True) else 0
+        self._events = []  # clicks and keys collected by idle() for the board game
+        self._watch = {}   # square clicked whose reed did not see a piece: deadline to see one, else dead
         self.state = dict(pos=self.pos, last=0, score=0, depth=0, nodes=0, hw_nps=0, sw_nps=0, status="setup",
                           moves=self.moves, labels=self.labels, badge=None,
                           flip=black is None and white is not None, check=False,
                           players=("White", "Black") if two_players else (label(white), label(black)),
-                          humans=(white is None, black is None))
+                          humans=(white is None, black is None), dead=self._dead_list())
         self._shown = 0.0
 
     def idle(self):
-        """Wait a moment. Esc or a right click on the USB keyboard / mouse leaves the game, like Ctrl-C."""
+        """Wait a moment. Esc or a right click on the USB keyboard / mouse leaves the game, like Ctrl-C.
+        Other clicks and keys are kept for the board game (_take)."""
         while self.inp:
             ev = self.inp.get()
             if not ev:
                 break
             if ev == ("key", "back") or ev[0] == "rclick":
                 raise KeyboardInterrupt
+            if ev[0] in ("click", "key"):
+                self._events.append(ev)
         time.sleep(POLL_S)
+
+    def _take(self):
+        """Clicks and keys since the last call; a line typed in the terminal comes as ("line", text)."""
+        evs, self._events = self._events, []
+        if os_tty() and select.select([sys.stdin], [], [], 0)[0]:
+            evs.append(("line", sys.stdin.readline().strip().lower()))
+        return evs
+
+    def _dead_list(self):
+        return tuple(sq for sq in range(64) if self.dead >> sq & 1)
+
+    def _kill(self, squares, why):
+        """Squares (bitmask) whose reed is from now on not read."""
+        new = squares & ~self.dead
+        if new:
+            self.dead |= new
+            self.hw.dead = self.dead
+            self._note("dead reed %s (%s)" % (" ".join(engine._sq(sq) for sq in range(64) if new >> sq & 1), why))
+            self._ui(dead=self._dead_list())
+
+    def _check_watch(self, raw):
+        """A clicked square whose reed has not seen the position's piece there for DEAD_S is dead."""
+        now, occ = time.monotonic(), self.pos.occ()
+        for sq, t in list(self._watch.items()):
+            if raw >> sq & 1 or not occ >> sq & 1 or self.dead >> sq & 1:
+                del self._watch[sq]
+            elif now >= t:
+                del self._watch[sq]
+                self._kill(1 << sq, "clicked; its reed never saw the piece")
+
+    def _seen(self, raw):
+        """The board as the game sees it: the reeds, and the position on the dead squares."""
+        return raw & ~self.dead | self.pos.occ() & self.dead
+
+    def _leds(self, leds):
+        """Show leds; dead squares that hold a piece and have no other colour glow purple."""
+        occ = self.pos.occ() & self.dead
+        self.hw.leds([PURPLE if not c and occ >> sq & 1 else c for sq, c in enumerate(leds)])
+
+    def _square(self, ev):
+        from hdmi import square_at
+
+        return square_at(ev[1], ev[2], self.state["flip"])
 
     def _publish(self, **kw):
         self.state.update(pos=self.pos, check=engine.in_check(self.pos), **kw)
@@ -283,25 +349,93 @@ class Game:
             self.log.flush()
 
     def _wait_board(self, want, colours):
-        """Block until the board shows occupancy `want`; wrong squares glow red."""
+        """Block until the board shows occupancy `want`; wrong squares glow red. A click on a red square
+        makes it dead (purple, not read; a click on a dead one reads it again). Enter, or f typed in
+        the terminal, makes every red square dead: the game starts with the board as it is."""
+        self._take()
         while True:
             occ = self._occ("setup")
-            if occ == want:
+            bad = (occ ^ want) & ~self.dead
+            if not bad:
                 return
-            self.hw.leds([RED if (occ ^ want) >> sq & 1 else colours[sq] for sq in range(64)])
+            for ev in self._take():
+                if ev[0] == "click":
+                    sq = self._square(ev)
+                    if sq is None:
+                        continue
+                    if self.dead >> sq & 1:
+                        self.dead &= ~(1 << sq)
+                        self.hw.dead = self.dead
+                        self._note("reed %s read again" % engine._sq(sq))
+                        self._ui(dead=self._dead_list())
+                    elif bad >> sq & 1:
+                        self._kill(1 << sq, "clicked in the setup")
+                elif ev in (("key", "enter"), ("key", "f"), ("line", "f")):
+                    self._kill(bad, "setup forced")
+            bad = (occ ^ want) & ~self.dead
+            self._leds([RED if bad >> sq & 1 else colours[sq] for sq in range(64)])
             self.idle()
 
-    def _human_move(self):
-        cand, base = candidates(self.pos), self.pos.occ()
+    def _click_move(self, ev, legal, raw, lifted):
+        """A click during the human's turn: pick up a piece on screen (again: let go), put the picked-up
+        piece, or a piece lifted for real, on a target. Returns the move, or None. Since the screen is
+        the truth, a clicked piece, or the target of a clicked move, whose reed still does not see the
+        piece DEAD_S later is a dead square from then on (_check_watch)."""
+        sq = self._square(ev)
+        if sq is None:
+            return None
+        st, sel = self.state, self.state.get("sel")
+        moves = []
+        if sel is not None and sq in st.get("targets", ()):
+            moves = [m for m in legal if m & 63 == sel and m >> 6 & 63 == sq]
+        elif sel is None and lifted:
+            moves = [m for m in legal if lifted >> (m & 63) & 1 and m >> 6 & 63 == sq]
+        if moves:
+            self._ui(sel=None, targets=())
+            m = moves[0] if len(moves) == 1 else self._promote(sorted(moves, key=lambda x: -(x >> 12)))
+            if m and not raw >> sq & 1:
+                self._watch[sq] = time.monotonic() + DEAD_S
+            return m
+        if sq == sel:
+            self._ui(sel=None, targets=())
+            return None
+        dests = tuple(sorted({m >> 6 & 63 for m in legal if m & 63 == sq}))
+        if dests and not raw >> sq & 1:
+            self._watch[sq] = time.monotonic() + DEAD_S
+        self._ui(sel=sq if dests else None, targets=dests)
+        return None
+
+    def _human_move(self, again=False):
+        base, dead = self.pos.occ(), self.dead
         legal = engine.legal_moves(self.pos)
+        # The board each move leaves, as the game sees it (dead squares keep what the position has).
+        # A move the reeds cannot see is left to the mouse: one that changes only dead squares, and one
+        # onto a dead square from a live one (it would look like the piece merely lifted).
+        final = {m: engine.make(self.pos, m).occ() & ~dead | base & dead for m in legal}
+        cand = {}
+        for m in legal:
+            if final[m] != base and not (dead >> (m >> 6 & 63) & 1 and not dead >> (m & 63) & 1):
+                cand.setdefault(final[m], []).append(m)
         # Every square a move changes or passes through: from, to (also for a capture, whose victim
         # is lifted first), the rook of a castling move, the pawn taken en passant.
-        final = {m: engine.make(self.pos, m).occ() for m in legal}
         span = {m: base ^ final[m] | 1 << (m & 63) | 1 << (m >> 6 & 63) for m in legal}
         king = (self.pos.bb[self.pos.side * 6 + 5]).bit_length() - 1
         last, since, touched, ask, warned, guided = None, time.monotonic(), 0, [], None, None
+        if not again:
+            self._take()  # clicks made while the FPGA was thinking
+            self._ui(sel=None, targets=())
         while True:
-            occ = self._occ("you")
+            raw = self._occ("you")
+            self._check_watch(raw)
+            if self.dead != dead:  # a square just turned dead: work the turn out again around it
+                return Game._human_move(self, again=True)
+            occ = self._seen(raw)
+            for ev in self._take():
+                if ev[0] == "click":
+                    m = self._click_move(ev, legal, raw, base & ~occ)
+                    if m:
+                        self._note("clicked move %s" % engine.uci(m))
+                        return m
             now = time.monotonic()
             if occ != last:
                 last, since = occ, now
@@ -315,6 +449,7 @@ class Game:
             if occ in cand and still >= SETTLE_S:
                 m = pick(cand[occ], touched, base)
                 if m is not None:
+                    self._ui(sel=None, targets=())
                     # The reeds cannot tell a queen from a knight: ask on screen for a promotion.
                     promos = sorted((x for x in cand[occ] if x & 0xFFF == m & 0xFFF), key=lambda x: -(x >> 12))
                     return (self._promote(promos) or m) if len(promos) > 1 else m
@@ -334,6 +469,8 @@ class Game:
                 for m in legal:
                     if m & 63 == sq:
                         leds[m >> 6 & 63] = DIM_GREEN
+            for sq in self.state.get("targets", ()):  # a piece picked up on screen: where it can go
+                leds[sq] = DIM_GREEN
             # A move half carried out (both pieces of a capture in the air, the king castled before
             # the rook, an en passant pawn moved before the taken one is lifted): show the rest of it
             # at once in the colours of the FPGA's moves, blue = lift a piece here, green = put one here.
@@ -362,7 +499,7 @@ class Game:
                     for sq in range(64):
                         if (occ ^ base) >> sq & 1:
                             leds[sq] = RED
-            self.hw.leds(leds)
+            self._leds(leds)
             self.idle()
 
     def _engine_move(self):
@@ -384,7 +521,7 @@ class Game:
         self.max_depth_seen = max(self.max_depth_seen, info["depth"])
         leds = [0] * 64
         leds[m & 63], leds[m >> 6 & 63] = BLUE, GREEN
-        self.hw.leds(leds)  # the move goes out before the ARM benchmark below, which can take a second
+        self._leds(leds)  # the move goes out before the ARM benchmark below, which can take a second
         self._publish(status="move the engine's piece", last=m, score=white(info["scores"].get(m, info["score"])),
                       depth=info["depth"], nodes=info["nodes"], hw_nps=hw_nps)
         if self.compare_sw:  # same position on the ARM core, for the speed-up figure
@@ -396,23 +533,31 @@ class Game:
         # Wait for the human to carry out the move. While pieces are in the air the board differs
         # anyway, so only a board that stays still and wrong for ILLEGAL_S blinks the squares that do
         # not match red: a piece missing or extra there, or a reed that does not see its piece.
+        # Dead squares are not compared. A board that is right except for pieces the screen has and no
+        # reed sees, still for DEAD_S, is taken as done: those reeds are dead (the screen is the truth).
+        want = after.occ()
         last, since, warned = None, time.monotonic(), None
         while True:
             occ = self._occ("fpga")
-            if occ == after.occ():
+            self._check_watch(occ)
+            wrong = (occ ^ want) & ~self.dead
+            if not wrong:
                 return m
             now = time.monotonic()
             if occ != last:
                 last, since = occ, now
+            if now - since >= DEAD_S and not wrong & occ:
+                self._kill(wrong, "the screen has a piece there that its reed does not see")
+                return m
             shown = leds
             if now - since >= ILLEGAL_S:
                 if warned != occ:
                     warned = occ
                     self._note("board does not match the FPGA's move for %.1f s, wrong squares: %s (blinking red)"
-                               % (now - since, diff(occ, after.occ())))
+                               % (now - since, diff(occ, want)))
                 if int(now * 2) & 1:
-                    shown = [RED if (occ ^ after.occ()) >> sq & 1 else c for sq, c in enumerate(leds)]
-            self.hw.leds(shown)
+                    shown = [RED if wrong >> sq & 1 else c for sq, c in enumerate(leds)]
+            self._leds(shown)
             self.idle()
 
     def _over(self):

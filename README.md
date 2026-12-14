@@ -20,7 +20,7 @@ played on the physical board.
 | RTL search (`rtl/search.sv`) | In simulation: 17 perft counts match; 9 alpha-beta runs give the same score, best move and node count as the C engine |
 | Reed scanner, LED driver, AXI wrapper | Pass their testbenches (debounce, no ghosting, WS2812B pulse widths inside the datasheet window, register access) |
 | Bitstream | With the upgraded search (TT, killers, null move, LMR): builds for xc7z020clg400-1 at 25 MHz (the search's move-generation path is about 28 ns) with the 720p HDMI output fed from its own 50 MHz clock, worst slack +1.73 ns, 45 % of LUTs, in 11 minutes. On the board (`board_check.py`, 2026-12-01): 22 perft counts match the published values (five positions, up to 4,865,609 leaves), and 30 alpha-beta runs (five positions, depth 1 to 6, TT cleared before each) give the same score, best move and node count as the C engine on the ARM core with every feature on |
-| Game logic (`sw/pynq/game.py`), lobby (`lobby.py`) | Tested on a PC against a simulated board: 6 human-side games, move recognition, root search equals full search, levels, draw rules, 3 engine vs engine games, saved records and stats, the lobby menu keys, scripted USB mouse / keyboard moves, menu clicks and the promotion picker. On the board: 7 games from the lobby (against the FPGA on the physical board, FPGA vs FPGA, two players), recorded in `games.jsonl` and `board.log` |
+| Game logic (`sw/pynq/game.py`), lobby (`lobby.py`) | Tested on a PC against a simulated board: 6 human-side games, move recognition, root search equals full search, levels, draw rules, 3 engine vs engine games, saved records and stats, the lobby menu keys, scripted USB mouse / keyboard moves, menu clicks and the promotion picker, dead reeds (forced setup, purple squares, clicked moves, a reed found dead during a game) and the board test. On the board: 7 games from the lobby (against the FPGA on the physical board, FPGA vs FPGA, two players), recorded in `games.jsonl` and `board.log` |
 | `chess_hw.py` (MMIO), `bringup.py` | The search path and the reed reads are used in the board games above |
 | HDMI screen (`sw/pynq/hdmi.py`) | The earlier yellow status screen was shown correctly on a monitor (a frame took about 0.15 s to draw and 0.5 s to write). The current dark screen with player bars, move list and lobby, and the piece slides, selection marks and mouse pointer, are rendered and checked on a PC only; these write into the displayed frame and are **not yet seen on the board** |
 | HDMI output in the block design | `vivado/build.tcl`: clk_wiz (74.25 MHz pixel clock, 100 MHz for the VDMA side), AXI VDMA, video timing controller (fixed 720p), AXI4-Stream to video out with an asynchronous FIFO, Digilent rgb2dvi (`vivado/ip/digilent`, MIT), and a GPIO with the bridge's locked / underflow / overflow flags |
@@ -114,6 +114,8 @@ Wiring that turns out mirrored is fixed with the switches at the top of
 `lobby.py` runs in the serial or SSH terminal and shows itself on HDMI: up / down (or w / s), Enter,
 q to go back, 1-9 to pick. Every finished game is appended to `games.jsonl` next to the bitstream;
 the lobby shows the totals, your wins / draws / losses against each level and the last games.
+**Board test** is `bringup.py`'s check inside the lobby: one white LED walks from a1 to h8, then every
+square whose reed sees a piece glows green and shows a pawn on the screen, until Esc, a right click or Ctrl-C.
 
 A USB keyboard and mouse plugged into the PYNQ work as well (`usb_input.py`, read from `/dev/input`;
 the board has one USB host port, so use a hub or a wireless set with one receiver). Menus: arrows,
@@ -160,6 +162,15 @@ Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikim
   also has the FPGA's expected squares and each accepted move. A square that keeps coming and going
   within milliseconds is a flickering reed. One that never shows up is a dead reed or a magnet off the
   sensor.
+- **A dead reed does not stop the game.** The position on the screen is the truth and the reeds are only
+  an input. A dead square is not read: the position says what is on it, its LED glows purple while it holds
+  a piece, and the screen marks it with a purple corner. A square becomes dead when the setup is forced
+  (Enter or `f`, or a click on a red square; a click on a dead square reads it again), when a piece clicked
+  on the screen, or moved there with clicks, is still not seen by its reed 5 s later, and when the FPGA's move is
+  carried out except for a piece no reed sees, still for 5 s (`DEAD_S` in `game.py`). Moves a dead square
+  hides are made with the mouse: click the piece (again to let go), then its target, or lift the piece for
+  real and click its target. Dead squares stay dead for the next game of the same lobby run, and
+  `board.log` notes each one (`dead reed e4 (setup forced)`).
 - **Captures: lift the captured piece first.** Reeds report only which squares are
   occupied. A piece that is merely lifted looks the same as that piece capturing
   something, so a capture is accepted only after the target square has been seen empty.
