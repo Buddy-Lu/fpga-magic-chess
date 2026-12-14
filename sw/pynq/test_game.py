@@ -860,11 +860,11 @@ if show:
 
     def board(dead_reeds, known=0, events=(), fen=engine.START_FEN, white=None, black=game.LEVELS[0]):
         hw = SimHW()
-        hw.dead = known
         g = Board(hw, white=white, black=black, show=Ui(), inp=Q(*events), compare_sw=False, log=io.StringIO())
+        g.dead = known  # squares found dead earlier in this game
         g.reeds_dead, g.pos = dead_reeds, engine.fen(fen)
         hw.board = g.pos.occ() & ~dead_reeds
-        g._publish(status="your move")
+        g._publish(status="your move", dead=g._dead_list())
         return g
 
     c7, e2, e4, e5, d2, d4 = 50, 12, 28, 36, 11, 27
@@ -874,10 +874,19 @@ if show:
     g = board(1 << c7, events=[("key", "enter")])
     g._publish(status="set up the pieces")
     g._wait_board(start, [0] * 64)
-    assert g.dead == 1 << c7 and g.hw.dead == g.dead and g.state["dead"] == (c7,)
+    assert g.dead == 1 << c7 and g.state["dead"] == (c7,)
     g._leds([0] * 64)
     assert [sq for sq, c in enumerate(g.hw.colours) if c == game.PURPLE] == [c7]
     assert "dead reed c7 (setup forced)" in g.log.getvalue()
+    # The next game on the same hw (the lobby keeps one for its whole run) starts with no dead square:
+    # c7 is read again, no purple on the screen or the LEDs.
+    g2 = Board(g.hw, white=None, black=game.LEVELS[0], show=Ui(), inp=Q(), compare_sw=False, log=io.StringIO())
+    assert g2.dead == 0 and g2.state["dead"] == (), (g2.dead, g2.state["dead"])
+    g2.hw.board = start
+    g2._wait_board(start, [0] * 64)
+    g2._leds([0] * 64)
+    assert game.PURPLE not in g2.hw.colours
+    assert not g2._seen(start & ~(1 << c7)) >> c7 & 1
     # ... or a click on the red square (e7); a click on a dead square (c7, which reads fine now) reads it again.
     g = board(1 << 52, known=1 << c7, events=[at("click", c7), at("click", 52)])
     g._wait_board(start, [0] * 64)
@@ -949,7 +958,7 @@ if show:
     # Next to it, a piece the FPGA moves FROM a dead square: only the readable squares are compared.
     g = board(0, fen="rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -", white=None, black=game.LEVELS[2])
     g.__class__ = Fpga
-    g.dead = g.hw.dead = 0xFF << 48  # every black pawn's reed is dead
+    g.dead = 0xFF << 48  # every black pawn's reed is dead
 
     def fpga_idle(self):
         st = self.state

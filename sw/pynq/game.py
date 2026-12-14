@@ -219,8 +219,9 @@ class Game:
         self.reps, self.halfmove = Counter([engine.hash_of(self.pos)]), 0
         self.nps, self.max_depth_seen = [], 0
         self.record = None
-        # Squares whose reed is not read, kept on hw for the next game (none in a game on the screen only).
-        self.dead = getattr(hw, "dead", 0) if getattr(hw, "live", True) else 0
+        # Squares whose reed is not read. Every game starts with none: a square forced dead only because
+        # a piece was missing must be read again, and a reed that is really dead shows red in the setup.
+        self.dead = 0
         self._events = []  # clicks and keys collected by idle() for the board game
         self._watch = {}   # square clicked whose reed did not see a piece: deadline to see one, else dead
         self.state = dict(pos=self.pos, last=0, score=0, depth=0, nodes=0, hw_nps=0, sw_nps=0, status="setup",
@@ -258,7 +259,6 @@ class Game:
         new = squares & ~self.dead
         if new:
             self.dead |= new
-            self.hw.dead = self.dead
             self._note("dead reed %s (%s)" % (" ".join(engine._sq(sq) for sq in range(64) if new >> sq & 1), why))
             self._ui(dead=self._dead_list())
 
@@ -365,7 +365,6 @@ class Game:
                         continue
                     if self.dead >> sq & 1:
                         self.dead &= ~(1 << sq)
-                        self.hw.dead = self.dead
                         self._note("reed %s read again" % engine._sq(sq))
                         self._ui(dead=self._dead_list())
                     elif bad >> sq & 1:

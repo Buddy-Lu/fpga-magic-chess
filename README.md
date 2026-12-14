@@ -169,8 +169,9 @@ Piece images: the cburnett set by Colin M. L. Burnett (CC BY-SA 3.0), from Wikim
   on the screen, or moved there with clicks, is still not seen by its reed 5 s later, and when the FPGA's move is
   carried out except for a piece no reed sees, still for 5 s (`DEAD_S` in `game.py`). Moves a dead square
   hides are made with the mouse: click the piece (again to let go), then its target, or lift the piece for
-  real and click its target. Dead squares stay dead for the next game of the same lobby run, and
-  `board.log` notes each one (`dead reed e4 (setup forced)`).
+  real and click its target. Every game starts with every reed read again: a square forced dead only
+  because a piece was missing is not ignored in the next game, and a reed that is really dead glows red
+  in the next setup again. `board.log` notes each dead square (`dead reed e4 (setup forced)`).
 - **Captures: lift the captured piece first.** Reeds report only which squares are
   occupied. A piece that is merely lifted looks the same as that piece capturing
   something, so a capture is accepted only after the target square has been seen empty.
